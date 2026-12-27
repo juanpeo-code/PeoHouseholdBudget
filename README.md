@@ -60,3 +60,8 @@ The Settings screen can export a JSON backup containing the encrypted household 
 ## Passphrase management
 
 The Settings screen supports changing the local passphrase. The app first unlocks the existing household key with the current passphrase, then protects that same key with a fresh salt and IV under the new passphrase. The encrypted budget snapshot itself is not re-encrypted. The operation is serialized with local writes and commits the replacement vault record transactionally. Losing the passphrase still means the local data and backups cannot be decrypted; there is no password-reset or account-recovery service.
+
+
+## Sync credential storage groundwork
+
+The client can persist sync-service metadata separately from the encrypted budget snapshot. Household/device IDs and the HTTPS service URL are stored as non-secret metadata; device and optional administrator bearer credentials are encrypted with the same passphrase-protected key-vault mechanism. Raw credentials are returned only when explicitly unlocked and are not written to IndexedDB. This is groundwork only: the app does not yet expose household creation, pairing, or a live sync workflow in its UI.

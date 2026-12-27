@@ -129,10 +129,17 @@ export async function unlockLocalData(passphrase: string): Promise<{ data: unkno
   }
 }
 
-let writeQueue: Promise<void> = Promise.resolve()
+let writeQueue: Promise<unknown> = Promise.resolve()
+
+/** Serialise every IndexedDB mutation so restore, passphrase changes and autosaves cannot overwrite one another. */
+export function withLocalWriteLock<T>(operation: () => Promise<T>): Promise<T> {
+  const next = writeQueue.then(operation)
+  writeQueue = next.then(() => undefined, () => undefined)
+  return next
+}
 
 export function saveEncryptedLocalData(data: unknown, householdKey: string): Promise<void> {
-  const operation = writeQueue.then(async () => {
+  return withLocalWriteLock(async () => {
     const db = await openDb()
     try {
       const { state } = await readValues(db)
@@ -157,13 +164,11 @@ export function saveEncryptedLocalData(data: unknown, householdKey: string): Pro
       db.close()
     }
   })
-  writeQueue = operation.catch(() => undefined)
-  return operation
 }
 
 /** Change the local vault passphrase without re-encrypting the household snapshot. */
 export function changeLocalPassphrase(currentPassphrase: string, newPassphrase: string): Promise<void> {
-  const operation = writeQueue.then(async () => {
+  return withLocalWriteLock(async () => {
     const db = await openDb()
     try {
       const { vault } = await readValues(db)
@@ -188,6 +193,4 @@ export function changeLocalPassphrase(currentPassphrase: string, newPassphrase: 
       db.close()
     }
   })
-  writeQueue = operation.catch(() => undefined)
-  return operation
 }

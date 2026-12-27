@@ -73,13 +73,6 @@ async function authorizedDeviceId(request: Request, householdId: string, env: En
   return row?.device_id ?? null
 }
 
-async function authorized(request: Request, householdId: string, env: Env): Promise<boolean> {
-  // Transitional compatibility for the existing app integration. New paired clients
-  // should use device credentials; master-token access will be removed after migration.
-  return await authorizedDeviceId(request, householdId, env) !== null
-    || await authorizedMaster(request, householdId, env)
-}
-
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const origin = request.headers.get('origin') ?? ''
@@ -171,12 +164,12 @@ export default {
       if (request.method === 'POST') {
         const body = await request.json().catch(() => null) as { deviceId?: unknown; deviceToken?: unknown } | null
         if (typeof body?.deviceId !== 'string' || !/^[a-zA-Z0-9_-]{8,128}$/.test(body.deviceId)
-          || typeof body.deviceToken !== 'string' || body.deviceToken.length < 32 || body.deviceToken.length > 256) {
+          || typeof body.deviceTokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(body.deviceTokenHash)) {
           return json({ error: 'Invalid device registration.' }, 400, origin)
         }
         const result = await env.DB.prepare(
           "INSERT OR IGNORE INTO household_devices (household_id, device_id, token_hash, status, created_at) VALUES (?, ?, ?, 'active', CURRENT_TIMESTAMP)"
-        ).bind(householdId, body.deviceId, await sha256(body.deviceToken)).run()
+        ).bind(householdId, body.deviceId, body.deviceTokenHash).run()
         if (!result.meta.changes) return json({ error: 'Device is already registered.' }, 409, origin)
         return json({ deviceId: body.deviceId, status: 'active' }, 201, origin)
       }
@@ -194,7 +187,8 @@ export default {
 
     if (parts.length === 3 && parts[2] && (request.method === 'GET' || request.method === 'PUT')) {
       const householdId = parts[2]
-      if (!await authorized(request, householdId, env)) return json({ error: 'Unauthorized.' }, 401, origin)
+      const authenticatedDeviceId = await authorizedDeviceId(request, householdId, env)
+      if (!authenticatedDeviceId) return json({ error: 'Unauthorized.' }, 401, origin)
 
       if (request.method === 'GET') {
         const row = await env.DB.prepare('SELECT revision, envelope FROM households WHERE household_id = ?')
@@ -209,8 +203,7 @@ export default {
       if (!isEnvelope(body?.envelope) || body.envelope.householdId !== householdId) {
         return json({ error: 'Invalid encrypted snapshot.' }, 400, origin)
       }
-      const authenticatedDeviceId = await authorizedDeviceId(request, householdId, env)
-      if (authenticatedDeviceId && body.envelope.deviceId !== authenticatedDeviceId) {
+      if (body.envelope.deviceId !== authenticatedDeviceId) {
         return json({ error: 'Snapshot device ID does not match the authenticated device.' }, 403, origin)
       }
       const current = await env.DB.prepare('SELECT revision FROM households WHERE household_id = ?')

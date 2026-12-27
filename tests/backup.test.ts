@@ -22,6 +22,7 @@ test('exports encrypted backup and restores its data on another local database s
   const key = await protectLocalData(PASS, original)
   const backup = await createEncryptedBackup(key)
   assert.ok(!backup.includes('Salary'))
+  await reset()
   await protectLocalData(PASS, { entries: [{ id: 'other', title: 'Temporary', amount: 1 }], requests: [], categories: ['Other'], member: 'Tracey' })
   const restored = await restoreEncryptedBackup(backup, PASS)
   assert.deepEqual(restored, original)

@@ -55,7 +55,7 @@ export async function inspectLocalVault(): Promise<LocalVaultInspection> {
   }
 }
 
-async function writeInitialVault(data: unknown, passphrase: string): Promise<string> {
+async function writeInitialVault(data: unknown, passphrase: string, expectedLegacyData: unknown): Promise<string> {
   const { householdKey, protectedKey } = await createProtectedHouseholdKey(passphrase)
   const envelope = await encryptSnapshot(data, {
     householdId: LOCAL_HOUSEHOLD_ID,
@@ -68,11 +68,30 @@ async function writeInitialVault(data: unknown, passphrase: string): Promise<str
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite')
       const store = tx.objectStore(STORE)
-      store.put({ format: 'encrypted-v1', envelope } satisfies EncryptedStateRecord, STATE_KEY)
-      store.put(protectedKey, VAULT_KEY)
+      const stateRequest = store.get(STATE_KEY)
+      const vaultRequest = store.get(VAULT_KEY)
+      let stateRead = false
+      let vaultRead = false
+      let currentState: unknown
+      let currentVault: ProtectedHouseholdKey | undefined
+      const commitIfReady = () => {
+        if (!stateRead || !vaultRead) return
+        if (currentVault) {
+          tx.abort()
+          return
+        }
+        if (JSON.stringify(currentState) !== JSON.stringify(expectedLegacyData)) {
+          tx.abort()
+          return
+        }
+        store.put({ format: 'encrypted-v1', envelope } satisfies EncryptedStateRecord, STATE_KEY)
+        store.put(protectedKey, VAULT_KEY)
+      }
+      stateRequest.onsuccess = () => { currentState = stateRequest.result; stateRead = true; commitIfReady() }
+      vaultRequest.onsuccess = () => { currentVault = vaultRequest.result; vaultRead = true; commitIfReady() }
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
-      tx.onabort = () => reject(tx.error ?? new Error('Local encryption setup was rolled back.'))
+      tx.onabort = () => reject(tx.error ?? new Error('Local encryption setup was rolled back because storage changed.'))
     })
   } finally {
     db.close()
@@ -91,7 +110,7 @@ export async function protectLocalData(passphrase: string, initialData: unknown)
   } finally {
     db.close()
   }
-  return writeInitialVault(legacyData === undefined ? initialData : legacyData, passphrase)
+  return writeInitialVault(legacyData === undefined ? initialData : legacyData, passphrase, legacyData)
 }
 
 export async function unlockLocalData(passphrase: string): Promise<{ data: unknown; householdKey: string }> {
@@ -110,28 +129,34 @@ export async function unlockLocalData(passphrase: string): Promise<{ data: unkno
   }
 }
 
-export async function saveEncryptedLocalData(data: unknown, householdKey: string): Promise<void> {
-  const db = await openDb()
-  try {
-    const { state } = await readValues(db)
-    if (!state || typeof state !== 'object' || (state as EncryptedStateRecord).format !== 'encrypted-v1') {
-      throw new Error('Encrypted local storage is not initialized.')
+let writeQueue: Promise<void> = Promise.resolve()
+
+export function saveEncryptedLocalData(data: unknown, householdKey: string): Promise<void> {
+  const operation = writeQueue.then(async () => {
+    const db = await openDb()
+    try {
+      const { state } = await readValues(db)
+      if (!state || typeof state !== 'object' || (state as EncryptedStateRecord).format !== 'encrypted-v1') {
+        throw new Error('Encrypted local storage is not initialized.')
+      }
+      const previous = (state as EncryptedStateRecord).envelope
+      const envelope = await encryptSnapshot(data, {
+        householdId: LOCAL_HOUSEHOLD_ID,
+        deviceId: LOCAL_DEVICE_ID,
+        revision: previous.revision + 1,
+        parentRevision: previous.revision
+      }, householdKey)
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE, 'readwrite')
+        tx.objectStore(STORE).put({ format: 'encrypted-v1', envelope } satisfies EncryptedStateRecord, STATE_KEY)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error)
+        tx.onabort = () => reject(tx.error ?? new Error('Encrypted budget changes could not be saved.'))
+      })
+    } finally {
+      db.close()
     }
-    const previous = (state as EncryptedStateRecord).envelope
-    const envelope = await encryptSnapshot(data, {
-      householdId: LOCAL_HOUSEHOLD_ID,
-      deviceId: LOCAL_DEVICE_ID,
-      revision: previous.revision + 1,
-      parentRevision: previous.revision
-    }, householdKey)
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite')
-      tx.objectStore(STORE).put({ format: 'encrypted-v1', envelope } satisfies EncryptedStateRecord, STATE_KEY)
-      tx.oncomplete = () => resolve()
-      tx.onerror = () => reject(tx.error)
-      tx.onabort = () => reject(tx.error ?? new Error('Encrypted budget changes could not be saved.'))
-    })
-  } finally {
-    db.close()
-  }
+  })
+  writeQueue = operation.catch(() => undefined)
+  return operation
 }

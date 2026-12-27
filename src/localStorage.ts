@@ -1,5 +1,5 @@
 import { decryptSnapshot, encryptSnapshot } from './encryption'
-import { changeHouseholdKeyPassphrase, createProtectedHouseholdKey, protectDeviceCredential, unlockDeviceCredential, unlockHouseholdKey } from './keyVault'
+import { changeHouseholdKeyPassphrase, createProtectedHouseholdKey, protectDeviceCredential, protectHouseholdKey, unlockDeviceCredential, unlockHouseholdKey } from './keyVault'
 import type { ProtectedHouseholdKey } from './keyVault'
 import type { SyncEnvelope } from './sync'
 
@@ -189,8 +189,10 @@ export function changeLocalPassphrase(currentPassphrase: string, newPassphrase: 
           throw new Error('Saved device credential is invalid; passphrase was not changed.')
         }
         const deviceCredential = await unlockDeviceCredential(protectedDevice, currentPassphrase)
+        const sharedHouseholdKey = await unlockHouseholdKey(settings.protectedHouseholdKey as ProtectedHouseholdKey, currentPassphrase)
         replacementSettings = {
           ...settings,
+          protectedHouseholdKey: await protectHouseholdKey(sharedHouseholdKey, newPassphrase),
           protectedDeviceCredential: await protectDeviceCredential(deviceCredential, newPassphrase)
         }
         if (settings.protectedAdminCredential !== undefined) {

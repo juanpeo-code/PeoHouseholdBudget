@@ -3,7 +3,9 @@ import { getMonthOpeningBalance } from './finance'
 import GoalsDebt from './GoalsDebt'
 import type { DebtAccount, SavingsGoal } from './goalsDebt'
 import { generateRecurringEntries } from './recurring'
-import { stampChangedEntities } from './syncModel'\nimport { inspectLocalVault, protectLocalData, saveEncryptedLocalData, unlockLocalData } from './localStorage'\nimport type { LocalVaultStatus } from './localStorage'
+import { stampChangedEntities } from './syncModel'
+import { inspectLocalVault, protectLocalData, saveEncryptedLocalData, unlockLocalData } from './localStorage'
+import type { LocalVaultStatus } from './localStorage'
 import type { SyncRecord } from './sync'
 import type { RecurringRule } from './recurring'
 import {
@@ -63,7 +65,13 @@ export default function App() {
     const next = updater(previous)
     return stampChangedEntities(previous, next, previous.member)
   })
-  const [ready, setReady] = useState(false)\n  const [vaultStatus, setVaultStatus] = useState<LocalVaultStatus | null>(null)\n  const [unlocked, setUnlocked] = useState(false)\n  const [encryptionKey, setEncryptionKey] = useState('')\n  const [passphrase, setPassphrase] = useState('')\n  const [passphraseConfirm, setPassphraseConfirm] = useState('')\n  const [vaultError, setVaultError] = useState('')
+  const [ready, setReady] = useState(false)
+  const [vaultStatus, setVaultStatus] = useState<LocalVaultStatus | null>(null)
+  const [unlocked, setUnlocked] = useState(false)
+  const [encryptionKey, setEncryptionKey] = useState('')
+  const [passphrase, setPassphrase] = useState('')
+  const [passphraseConfirm, setPassphraseConfirm] = useState('')
+  const [vaultError, setVaultError] = useState('')
   const [tab, setTab] = useState('Overview')
   const [showForm, setShowForm] = useState<EntryType | 'request' | null>(null)
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null)

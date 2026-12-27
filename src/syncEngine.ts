@@ -1,0 +1,96 @@
+import { decryptSnapshot, encryptSnapshot } from './encryption'
+import { mergeHouseholdData, toSharedHouseholdSnapshot, type SharedHouseholdSnapshot, type SyncableData } from './syncModel'
+import { fetchRemoteSnapshot, pushRemoteSnapshot, registerRemoteHousehold, SyncApiError } from './syncClient'
+import type { SyncConflict } from './sync'
+
+export type SyncConfiguration = {
+  baseUrl: string
+  householdId: string
+  deviceId: string
+  authToken: string
+  householdKey: string
+  /** True only on the device creating the household for the first time. */
+  createIfMissing?: boolean
+}
+
+export type SyncOutcome<T extends SyncableData> = {
+  data: T
+  revision: number
+  uploaded: boolean
+  conflicts: SyncConflict<unknown>[]
+}
+
+function canonical(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'undefined'
+  if (Array.isArray(value)) return '[' + value.map(canonical).join(',') + ']'
+  const record = value as Record<string, unknown>
+  return '{' + Object.keys(record).sort().map(key => JSON.stringify(key) + ':' + canonical(record[key])).join(',') + '}'
+}
+
+/**
+ * Perform one safe sync round. On optimistic concurrency conflicts, refetch,
+ * merge again, and retry instead of overwriting the other device's update.
+ */
+export async function syncHousehold<T extends SyncableData>(
+  localData: T,
+  config: SyncConfiguration,
+  now = () => new Date().toISOString()
+): Promise<SyncOutcome<T>> {
+  if (!config.baseUrl || !config.householdId || !config.deviceId || !config.authToken || !config.householdKey) {
+    throw new Error('Sync configuration is incomplete.')
+  }
+
+  let data = localData
+  const conflicts: SyncConflict<unknown>[] = []
+  let uploaded = false
+
+  for (let attempt = 0; attempt < 4; attempt++) {
+    let remote = await fetchRemoteSnapshot(config.baseUrl, config.householdId, config.authToken)
+
+    if (!remote.envelope && remote.revision === 0) {
+      if (!config.createIfMissing) throw new Error('This household has not published its first encrypted snapshot yet.')
+      try {
+        await registerRemoteHousehold(config.baseUrl, config.householdId, config.authToken)
+      } catch (error) {
+        if (!(error instanceof SyncApiError) || error.status !== 409) throw error
+      }
+      remote = await fetchRemoteSnapshot(config.baseUrl, config.householdId, config.authToken)
+    }
+
+    if (remote.envelope) {
+      const remoteData = await decryptSnapshot<SharedHouseholdSnapshot<T>>(remote.envelope, config.householdKey)
+      const merged = mergeHouseholdData(data, remoteData)
+      data = merged.data
+      conflicts.push(...merged.conflicts)
+      if (canonical(toSharedHouseholdSnapshot(data)) === canonical(remoteData)) {
+        return { data, revision: remote.revision, uploaded, conflicts }
+      }
+    } else if (remote.revision !== 0) {
+      throw new Error('The sync service returned an inconsistent snapshot revision.')
+    }
+
+    const nextRevision = remote.revision + 1
+    const envelope = await encryptSnapshot(
+      toSharedHouseholdSnapshot(data),
+      {
+        householdId: config.householdId,
+        deviceId: config.deviceId,
+        revision: nextRevision,
+        parentRevision: remote.revision,
+        createdAt: now()
+      },
+      config.householdKey
+    )
+
+    try {
+      const result = await pushRemoteSnapshot(config.baseUrl, config.householdId, config.authToken, envelope)
+      uploaded = true
+      return { data, revision: result.revision, uploaded, conflicts }
+    } catch (error) {
+      if (error instanceof SyncApiError && error.status === 409 && attempt < 3) continue
+      throw error
+    }
+  }
+
+  throw new Error('Sync could not settle after repeated concurrent changes. Try again.')
+}

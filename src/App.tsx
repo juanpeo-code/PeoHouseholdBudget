@@ -9,6 +9,10 @@ import { createEncryptedBackup, restoreEncryptedBackup } from './backup'
 import type { LocalVaultStatus } from './localStorage'
 import type { SyncRecord } from './sync'
 import type { RecurringRule } from './recurring'
+import { createSharedHousehold, createHouseholdInvitation, joinSharedHousehold } from './householdSetup'
+import { loadSyncSettings, unlockSyncCredentials, type StoredSyncSettings } from './syncSettings'
+import { syncHousehold } from './syncEngine'
+import { listRemoteDevices, revokeRemoteDevice, type RemoteDevice } from './syncClient'
 import {
   Activity, ArrowDownLeft, ArrowUpRight, Bell, CalendarDays, Check, CheckCircle2,
   ChevronDown, Clock3, CreditCard, House, ListChecks, Plus,
@@ -92,6 +96,11 @@ export default function App() {
   const [currentPassphrase, setCurrentPassphrase] = useState('')
   const [newPassphrase, setNewPassphrase] = useState('')
   const [confirmNewPassphrase, setConfirmNewPassphrase] = useState('')
+  const [syncSettings, setSyncSettings] = useState<StoredSyncSettings | null>(null)
+  const [syncMessage, setSyncMessage] = useState('')
+  const [syncBusy, setSyncBusy] = useState(false)
+  const [inviteUrl, setInviteUrl] = useState('')
+  const [remoteDevices, setRemoteDevices] = useState<RemoteDevice[]>([])
 
   useEffect(() => {
     inspectLocalVault().then(info => setVaultStatus(info.status))
@@ -128,6 +137,9 @@ export default function App() {
     }
   }
   useEffect(() => {
+    if (ready && unlocked) loadSyncSettings().then(setSyncSettings).catch(() => setSyncMessage('Could not read saved sync settings.'))
+  }, [ready, unlocked])
+  useEffect(() => {
     if (ready && unlocked && encryptionKey) saveEncryptedLocalData(data, encryptionKey).catch(() => setSaveError('Encrypted changes could not be saved locally.'))
   }, [data, ready, unlocked, encryptionKey])
   async function updatePassphrase() {
@@ -145,6 +157,120 @@ export default function App() {
     } catch (error) {
       setBackupMessage(error instanceof Error ? error.message : 'Could not change the passphrase.')
     } finally { setBackupBusy(false) }
+  }
+
+  async function setupSharedHousehold() {
+    if (syncBusy || syncSettings) return
+    const baseUrl = window.prompt('Enter your deployed Cloudflare Worker URL (for example https://your-worker.workers.dev):')
+    if (!baseUrl) return
+    const secret = window.prompt('Enter this budget’s current passphrase to protect the shared household keys:')
+    if (!secret) return
+    setSyncBusy(true); setSyncMessage('Creating the encrypted household…')
+    try {
+      const result = await createSharedHousehold({ baseUrl, appUrl: window.location.href.split('#')[0], passphrase: secret, data })
+      setSyncSettings(result.settings)
+      setData(result.data)
+      setSyncMessage('Household created and first encrypted snapshot uploaded. You can now invite the second device.')
+    } catch (error) { setSyncMessage(error instanceof Error ? error.message : 'Household setup failed.') }
+    finally { setSyncBusy(false) }
+  }
+
+  async function makeHouseholdInvite() {
+    if (!syncSettings || syncBusy) return
+    const secret = window.prompt('Enter the current budget passphrase to unlock the household invitation key:')
+    if (!secret) return
+    setSyncBusy(true); setSyncMessage('Creating a one-time invitation…')
+    try {
+      const url = await createHouseholdInvitation({ settings: syncSettings, passphrase: secret, appUrl: window.location.href.split('#')[0] })
+      setInviteUrl(url)
+      setSyncMessage('Invitation created. Share this link privately; it expires after 24 hours and can only be used once.')
+    } catch (error) { setSyncMessage(error instanceof Error ? error.message : 'Invitation creation failed.') }
+    finally { setSyncBusy(false) }
+  }
+
+  async function acceptHouseholdInvite() {
+    if (syncBusy) return
+    const inviteLink = window.location.hash.includes('invite=')
+      ? window.location.hash
+      : window.prompt('Paste the complete household invitation link:')
+    if (!inviteLink) return
+    const fragment = inviteLink.startsWith('#') ? inviteLink : (() => { try { return new URL(inviteLink).hash } catch { return '' } })()
+    if (!fragment.includes('invite=')) { setSyncMessage('That does not look like a valid invitation link.'); return }
+    const baseUrl = window.prompt('Enter the Cloudflare Worker URL supplied by the household owner:')
+    if (!baseUrl) return
+    const secret = window.prompt('Create a passphrase of at least 12 characters for this device’s local protection:')
+    if (!secret) return
+    const hasLocalData = data.entries.length > 0 || data.requests.length > 0 || (data.savingsGoals?.length ?? 0) > 0 || (data.debts?.length ?? 0) > 0
+    if (hasLocalData && !window.confirm('Joining will replace this device’s current budget with the shared household budget. Export a backup first if you need to keep it. Continue?')) return
+    setSyncBusy(true); setSyncMessage('Validating and accepting the invitation…')
+    try {
+      const settings = await joinSharedHousehold({ fragment, baseUrl, passphrase: secret })
+      setSyncSettings(settings)
+      const cleanLocal = { ...EMPTY, member: data.member, entries: [], requests: [], categories: [], savingsGoals: [], debts: [], recurringRules: [], startingBalance: 0, monthlyBalances: {}, categoryBudgets: {}, syncRecords: {} }
+      const credentials = await unlockSyncCredentials(settings, secret)
+      const outcome = await syncHousehold(cleanLocal, { baseUrl: settings.baseUrl, householdId: settings.householdId, deviceId: settings.deviceId, deviceCredential: credentials.deviceCredential, householdKey: credentials.householdKey })
+      setData(outcome.data)
+      setEncryptionKey((await unlockLocalData(secret)).householdKey)
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      setInviteUrl('')
+      setSyncMessage('This device joined the household and downloaded its encrypted budget.')
+    } catch (error) { setSyncMessage(error instanceof Error ? error.message : 'Could not join the household.') }
+    finally { setSyncBusy(false) }
+  }
+
+  async function runHouseholdSync() {
+    if (!syncSettings || syncBusy) return
+    const secret = window.prompt('Enter the current budget passphrase to unlock sync for this session:')
+    if (!secret) return
+    setSyncBusy(true); setSyncMessage('Synchronising encrypted household data…')
+    try {
+      const credentials = await unlockSyncCredentials(syncSettings, secret)
+      const outcome = await syncHousehold(data, {
+        baseUrl: syncSettings.baseUrl, householdId: syncSettings.householdId,
+        deviceId: syncSettings.deviceId, deviceCredential: credentials.deviceCredential,
+        householdKey: credentials.householdKey
+      })
+      setData(outcome.data)
+      setSyncMessage('Sync complete. ' + (outcome.uploaded ? 'Changes uploaded.' : 'Already up to date.') + (outcome.conflicts.length ? ' ' + outcome.conflicts.length + ' conflict(s) were detected; the current merge policy selected a deterministic version.' : ''))
+    } catch (error) { setSyncMessage(error instanceof Error ? error.message : 'Synchronisation failed.') }
+    finally { setSyncBusy(false) }
+  }
+
+  async function refreshDevices() {
+    if (!syncSettings || syncBusy) return
+    const secret = window.prompt('Administrator passphrase required to view household devices:')
+    if (!secret) return
+    setSyncBusy(true)
+    try {
+      const credentials = await unlockSyncCredentials(syncSettings, secret)
+      if (!credentials.adminCredential) throw new Error('This device does not have administrator permissions.')
+      setRemoteDevices(await listRemoteDevices(syncSettings.baseUrl, syncSettings.householdId, credentials.adminCredential))
+    } catch (error) { setSyncMessage(error instanceof Error ? error.message : 'Could not load devices.') }
+    finally { setSyncBusy(false) }
+  }
+
+  async function removeHouseholdDevice(deviceId: string) {
+    if (!syncSettings || syncBusy || deviceId === syncSettings.deviceId) return
+    const secret = window.prompt('Administrator passphrase required to revoke this device:')
+    if (!secret) return
+    if (!window.confirm('Revoke this device? It will no longer be able to synchronise.')) return
+    setSyncBusy(true)
+    try {
+      const credentials = await unlockSyncCredentials(syncSettings, secret)
+      if (!credentials.adminCredential) throw new Error('This device does not have administrator permissions.')
+      await revokeRemoteDevice(syncSettings.baseUrl, syncSettings.householdId, credentials.adminCredential, deviceId)
+      await refreshDevicesAfterRevocation()
+      setSyncMessage('Device access revoked.')
+    } catch (error) { setSyncMessage(error instanceof Error ? error.message : 'Could not revoke device.') }
+    finally { setSyncBusy(false) }
+  }
+
+  async function refreshDevicesAfterRevocation() {
+    if (!syncSettings) return
+    const secret = window.prompt('Confirm administrator passphrase to refresh the device list:')
+    if (!secret) return
+    const credentials = await unlockSyncCredentials(syncSettings, secret)
+    if (credentials.adminCredential) setRemoteDevices(await listRemoteDevices(syncSettings.baseUrl, syncSettings.householdId, credentials.adminCredential))
   }
 
   async function exportBackup() {
@@ -378,7 +504,7 @@ export default function App() {
           onUpdateDebt={(id, balance) => updateData(prev => ({ ...prev, debts: (prev.debts ?? []).map(debt => debt.id === id ? { ...debt, balance } : debt) }))}
         />}
         {tab === 'Reports' && <><div className="section-heading"><div><h2>Monthly comparison</h2><p>{new Date(month + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })} compared with {new Date(previousMonth + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })}</p></div><label className="month-picker"><CalendarDays size={16}/><input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div><section className="stat-grid"><div className="stat-card"><div><span>Income this month</span><strong>{money(totalIncome)}</strong><small>Previous: {money(previousIncome)}</small></div></div><div className="stat-card"><div><span>Outgoings this month</span><strong>{money(totalOutgoings)}</strong><small>Previous: {money(previousOutgoings)}</small></div></div><div className="stat-card"><div><span>Net cashflow</span><strong>{money(totalIncome-totalOutgoings)}</strong><small>Previous: {money(previousIncome-previousOutgoings)}</small></div></div></section><div className="section-heading"><div><h2>Spending by category</h2><p>Recorded expenses for the selected month, compared with each category's limit.</p></div></div><div className="transaction-list">{categorySpending.length ? categorySpending.map(item=><div className="transaction-row" key={item.category}><div className="transaction-details"><strong>{item.category}</strong><span>{item.limit > 0 ? (item.spent/item.limit*100).toFixed(0)+'% of '+money(item.limit)+' limit' : 'No monthly limit set'}</span></div><div className="transaction-end"><strong>{money(item.spent)}</strong>{item.limit > 0 && <span className={item.spent>item.limit?'status-tag cancelled':'status-tag completed'}>{item.spent>item.limit?'Over limit':'Within limit'}</span>}</div></div>) : <div className="empty-state"><strong>No spending recorded yet</strong><span>Expenses will appear here as you add them.</span></div>}</div></>}
-        {tab === 'Settings' && <div className="settings-layout"><section className="settings-card"><div className="settings-title"><div><h2>Household settings</h2><p>Personalise this device's local workspace.</p></div><Settings2 size={20}/></div><label className="field-label">Your name on this device<select value={data.member} onChange={e => updateData(p=>({...p,member:e.target.value}))}><option>Juan</option><option>Tracey</option></select></label><label className="field-label">Opening balance for {new Date(month + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })}<input type="number" step="0.01" value={data.monthlyBalances?.[month] ?? openingBalance} placeholder="0.00" onChange={e=>updateData(p=>({...p,monthlyBalances:{...(p.monthlyBalances ?? {}),[month]:Number(e.target.value)}}))}/><small>Set the cash available at the start of this month. If left unchanged, the app carries forward the previous month's actual closing balance.</small></label><div className="category-heading"><div><strong>Transaction categories</strong><span>Customise the categories available when adding entries.</span></div></div><div className="category-chips">{data.categories.map(c=><span key={c}>{c}</span>)}</div><div className="category-heading"><div><strong>Monthly category limits</strong><span>Set a spending ceiling for categories where you want an alert.</span></div></div><div className="budget-settings">{data.categories.map(category=><label className="field-label budget-field" key={category}>{category}<input aria-label={category + ' monthly limit'} type="number" min="0" step="0.01" placeholder="No limit" value={data.categoryBudgets?.[category] ?? ''} onChange={e=>updateData(p=>({...p,categoryBudgets:{...(p.categoryBudgets ?? {}),[category]:e.target.value===''?0:Number(e.target.value)}}))}/></label>)}</div><div className="inline-add"><input value={newCategory} onChange={e=>setNewCategory(e.target.value)} placeholder="New category"/><button className="secondary-button" onClick={addCustomCategory}><Plus size={15}/> Add</button></div></section><section className="settings-card privacy-card"><div className="privacy-symbol"><Activity size={20}/></div><h3>Local-first preview</h3><p>This version saves data in this browser on this phone. It does not yet share data with Tracey's device or encrypt records for cloud sync.</p><div className="privacy-line"><CheckCircle2 size={16}/> No paid database</div><div className="privacy-line"><CheckCircle2 size={16}/> Offline data storage</div><div className="category-heading"><div><strong>Change passphrase</strong><span>Rotate the passphrase protecting this device’s encryption key.</span></div></div><label className="field-label">Current passphrase<input type="password" autoComplete="current-password" value={currentPassphrase} onChange={e=>setCurrentPassphrase(e.target.value)} /></label><label className="field-label">New passphrase<input type="password" autoComplete="new-password" minLength={12} value={newPassphrase} onChange={e=>setNewPassphrase(e.target.value)} /></label><label className="field-label">Confirm new passphrase<input type="password" autoComplete="new-password" minLength={12} value={confirmNewPassphrase} onChange={e=>setConfirmNewPassphrase(e.target.value)} /></label><button className="secondary-button" disabled={backupBusy || !currentPassphrase || !newPassphrase || !confirmNewPassphrase} onClick={updatePassphrase}>Change passphrase</button><div className="category-heading"><div><strong>Encrypted backup</strong><span>Export a protected copy or restore one from another device.</span></div></div><div className="inline-add"><button className="secondary-button" disabled={backupBusy} onClick={exportBackup}>{backupBusy ? 'Working…' : 'Export backup'}</button><label className="secondary-button">Restore backup<input type="file" accept="application/json,.json" disabled={backupBusy} onChange={e => { void importBackup(e.target.files?.[0]); e.currentTarget.value = '' }} style={{ display: 'none' }}/></label></div>{backupMessage && <p className="privacy-line">{backupMessage}</p>}<small>Backups contain encrypted records and a passphrase-protected key. Keep the passphrase safe; without it, the backup cannot be restored.</small><button className="secondary-button" onClick={() => { setEncryptionKey(''); setUnlocked(false); setData(EMPTY); setSaveError('') }}>Lock this budget</button><div className="privacy-line"><CheckCircle2 size={16}/> Local records encrypted at rest on this device</div><div className="privacy-line pending"><Clock3 size={16}/> Encrypted sync and device pairing — upcoming</div><div className="privacy-line pending"><Clock3 size={16}/> Scheduled push notifications — upcoming</div></section></div>}
+        {tab === 'Settings' && <div className="settings-layout"><section className="settings-card"><div className="settings-title"><div><h2>Household settings</h2><p>Personalise this device's local workspace.</p></div><Settings2 size={20}/></div><label className="field-label">Your name on this device<select value={data.member} onChange={e => updateData(p=>({...p,member:e.target.value}))}><option>Juan</option><option>Tracey</option></select></label><label className="field-label">Opening balance for {new Date(month + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })}<input type="number" step="0.01" value={data.monthlyBalances?.[month] ?? openingBalance} placeholder="0.00" onChange={e=>updateData(p=>({...p,monthlyBalances:{...(p.monthlyBalances ?? {}),[month]:Number(e.target.value)}}))}/><small>Set the cash available at the start of this month. If left unchanged, the app carries forward the previous month's actual closing balance.</small></label><div className="category-heading"><div><strong>Transaction categories</strong><span>Customise the categories available when adding entries.</span></div></div><div className="category-chips">{data.categories.map(c=><span key={c}>{c}</span>)}</div><div className="category-heading"><div><strong>Monthly category limits</strong><span>Set a spending ceiling for categories where you want an alert.</span></div></div><div className="budget-settings">{data.categories.map(category=><label className="field-label budget-field" key={category}>{category}<input aria-label={category + ' monthly limit'} type="number" min="0" step="0.01" placeholder="No limit" value={data.categoryBudgets?.[category] ?? ''} onChange={e=>updateData(p=>({...p,categoryBudgets:{...(p.categoryBudgets ?? {}),[category]:e.target.value===''?0:Number(e.target.value)}}))}/></label>)}</div><div className="inline-add"><input value={newCategory} onChange={e=>setNewCategory(e.target.value)} placeholder="New category"/><button className="secondary-button" onClick={addCustomCategory}><Plus size={15}/> Add</button></div></section><section className="settings-card privacy-card"><div className="privacy-symbol"><Activity size={20}/></div><h3>Local-first preview</h3><p>This version saves data in this browser on this phone. It does not yet share data with Tracey's device or encrypt records for cloud sync.</p><div className="privacy-line"><CheckCircle2 size={16}/> No paid database</div><div className="privacy-line"><CheckCircle2 size={16}/> Offline data storage</div><div className="category-heading"><div><strong>Shared household sync</strong><span>Connect this budget to another device using encrypted cloud snapshots.</span></div></div>{syncSettings ? <><div className="privacy-line"><CheckCircle2 size={16}/> Household connected · ID {syncSettings.householdId.slice(0,8)}…</div><div className="inline-add"><button className="secondary-button" disabled={syncBusy} onClick={runHouseholdSync}>{syncBusy ? 'Working…' : 'Sync now'}</button><button className="secondary-button" disabled={syncBusy} onClick={makeHouseholdInvite}>Invite another device</button><button className="secondary-button" disabled={syncBusy} onClick={refreshDevices}>Manage devices</button></div>{inviteUrl && <label className="field-label">Private invitation link<textarea readOnly rows={3} value={inviteUrl}/><button type="button" className="secondary-button" onClick={()=>{void navigator.clipboard.writeText(inviteUrl);setSyncMessage('Invitation link copied.')}}>Copy invitation link</button></label>}{remoteDevices.map(device=><div className="transaction-row" key={device.device_id}><div className="transaction-details"><strong>{device.device_id===syncSettings.deviceId?'This device':device.device_id.slice(0,8)+'…'}</strong><span>{device.status}</span></div>{device.status==='active' && device.device_id!==syncSettings.deviceId && <button className="secondary-button" disabled={syncBusy} onClick={()=>removeHouseholdDevice(device.device_id)}>Revoke</button>}</div>)}</> : <><p>Not connected to a shared household yet.</p><div className="inline-add"><button className="secondary-button" disabled={syncBusy} onClick={setupSharedHousehold}>Create shared household</button><button className="secondary-button" disabled={syncBusy} onClick={acceptHouseholdInvite}>Accept invitation</button></div></>}{syncMessage && <p className="privacy-line">{syncMessage}</p>}<small>Budget contents are encrypted on this device before upload. The sync service stores encrypted snapshots and limited device metadata. Both phones must be online and sync manually in this milestone.</small><div className="category-heading"><div><strong>Change passphrase</strong><span>Rotate the passphrase protecting this device’s encryption key.</span></div></div><label className="field-label">Current passphrase<input type="password" autoComplete="current-password" value={currentPassphrase} onChange={e=>setCurrentPassphrase(e.target.value)} /></label><label className="field-label">New passphrase<input type="password" autoComplete="new-password" minLength={12} value={newPassphrase} onChange={e=>setNewPassphrase(e.target.value)} /></label><label className="field-label">Confirm new passphrase<input type="password" autoComplete="new-password" minLength={12} value={confirmNewPassphrase} onChange={e=>setConfirmNewPassphrase(e.target.value)} /></label><button className="secondary-button" disabled={backupBusy || !currentPassphrase || !newPassphrase || !confirmNewPassphrase} onClick={updatePassphrase}>Change passphrase</button><div className="category-heading"><div><strong>Encrypted backup</strong><span>Export a protected copy or restore one from another device.</span></div></div><div className="inline-add"><button className="secondary-button" disabled={backupBusy} onClick={exportBackup}>{backupBusy ? 'Working…' : 'Export backup'}</button><label className="secondary-button">Restore backup<input type="file" accept="application/json,.json" disabled={backupBusy} onChange={e => { void importBackup(e.target.files?.[0]); e.currentTarget.value = '' }} style={{ display: 'none' }}/></label></div>{backupMessage && <p className="privacy-line">{backupMessage}</p>}<small>Backups contain encrypted records and a passphrase-protected key. Keep the passphrase safe; without it, the backup cannot be restored.</small><button className="secondary-button" onClick={() => { setEncryptionKey(''); setUnlocked(false); setData(EMPTY); setSaveError('') }}>Lock this budget</button><div className="privacy-line"><CheckCircle2 size={16}/> Local records encrypted at rest on this device</div><div className="privacy-line"><CheckCircle2 size={16}/> Encrypted household sync and device pairing foundation</div><div className="privacy-line pending"><Clock3 size={16}/> Scheduled push notifications — upcoming</div></section></div>}
       </main>
 
       {showForm && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) resetForm() }}><section className="modal"><div className="modal-header"><div><span className="eyebrow">HOUSEHOLD TRANSACTION</span><h2>{showForm === 'request' ? 'Create a request' : editingEntryId ? 'Edit transaction' : 'Add ' + showForm}</h2></div><button className="icon-button" onClick={resetForm}><X size={20}/></button></div>

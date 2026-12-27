@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { applySharedHouseholdSnapshot, stampChangedEntities, toSharedHouseholdSnapshot } from '../src/syncModel'
+import { applySharedHouseholdSnapshot, mergeSyncRecordMaps, stampChangedEntities, toSharedHouseholdSnapshot } from '../src/syncModel'
 
 const base = {
   entries: [{ id: 'e1', title: 'Salary', amount: 1000 }],
@@ -44,6 +44,15 @@ describe('shared household sync model', () => {
     assert.equal('member' in snapshot, false)
     const restored = applySharedHouseholdSnapshot({ ...base, member: 'Juan' }, snapshot)
     assert.equal(restored.member, 'Juan')
+  })
+
+  it('merges namespaced records without collisions across collections', () => {
+    const local = stampChangedEntities({ ...base, entries: [], requests: [] }, base, 'Juan', '2026-12-27T10:00:00.000Z').syncRecords ?? {}
+    const remote = stampChangedEntities({ ...base, entries: [], requests: [] }, { ...base, entries: [], requests: [{ id: 'e1', title: 'Same raw ID' }] }, 'Tracey', '2026-12-27T10:01:00.000Z').syncRecords ?? {}
+    const merged = mergeSyncRecordMaps(local, remote)
+    assert.ok(merged.records['entries:e1'])
+    assert.ok(merged.records['requests:e1'])
+    assert.equal(merged.conflicts.length, 0)
   })
 
   it('does not confuse a voided transaction with a deletion tombstone', () => {

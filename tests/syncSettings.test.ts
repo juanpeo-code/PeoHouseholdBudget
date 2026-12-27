@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createDeviceCredential, createHouseholdAdminCredential } from '../src/deviceCredential'
+import { changeLocalPassphrase } from '../src/localStorage'
 import { protectDeviceCredential } from '../src/keyVault'
 import { clearSyncSettings, loadSyncSettings, saveSyncSettings, unlockSyncCredentials } from '../src/syncSettings'
 
@@ -49,4 +50,27 @@ test('rejects insecure sync URLs and supports clearing saved sync settings', asy
   await assert.rejects(() => saveSyncSettings(settings))
   assert.equal(await loadSyncSettings(), null)
   await clearSyncSettings()
+})
+
+test('rotates protected device and administrator credentials with the local passphrase', async () => {
+  await reset()
+  const deviceCredential = createDeviceCredential()
+  const adminCredential = createHouseholdAdminCredential()
+  const settings = {
+    version: 1 as const,
+    baseUrl: 'https://budget-sync.example.workers.dev',
+    householdId: id(),
+    deviceId: id(),
+    protectedDeviceCredential: await protectDeviceCredential(deviceCredential, PASS),
+    protectedAdminCredential: await protectDeviceCredential(adminCredential, PASS)
+  }
+  await saveSyncSettings(settings)
+  await changeLocalPassphrase(PASS, 'Rotated sync settings passphrase 2027')
+  const loaded = await loadSyncSettings()
+  assert.ok(loaded)
+  await assert.rejects(() => unlockSyncCredentials(loaded, PASS))
+  assert.deepEqual(
+    await unlockSyncCredentials(loaded, 'Rotated sync settings passphrase 2027'),
+    { deviceCredential, adminCredential }
+  )
 })

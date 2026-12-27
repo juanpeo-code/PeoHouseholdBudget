@@ -162,7 +162,7 @@ export default {
       }
 
       if (request.method === 'POST') {
-        const body = await request.json().catch(() => null) as { deviceId?: unknown; deviceToken?: unknown } | null
+        const body = await request.json().catch(() => null) as { deviceId?: unknown; deviceTokenHash?: unknown } | null
         if (typeof body?.deviceId !== 'string' || !/^[a-zA-Z0-9_-]{8,128}$/.test(body.deviceId)
           || typeof body.deviceTokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(body.deviceTokenHash)) {
           return json({ error: 'Invalid device registration.' }, 400, origin)

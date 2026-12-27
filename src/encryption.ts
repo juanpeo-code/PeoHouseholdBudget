@@ -32,18 +32,6 @@ export async function createHouseholdKey(): Promise<string> {
   return toBase64(raw)
 }
 
-/** Derive a separate bearer credential without revealing the encryption key to the server. */
-export async function deriveSyncAuthToken(householdKey: string, householdId: string): Promise<string> {
-  const raw = fromBase64(householdKey)
-  if (raw.length !== 32) throw new Error('Household encryption key must be 256 bits.')
-  const material = await crypto.subtle.importKey('raw', asBuffer(raw), 'HKDF', false, ['deriveBits'])
-  const bits = await crypto.subtle.deriveBits(
-    { name: 'HKDF', hash: 'SHA-256', salt: encoder.encode(householdId), info: encoder.encode('PeoHouseholdBudget sync authentication v1') },
-    material,
-    256
-  )
-  return toBase64(new Uint8Array(bits))
-}
 
 export type SnapshotMetadata = {
   householdId: string

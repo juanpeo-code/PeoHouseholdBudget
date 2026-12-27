@@ -106,7 +106,10 @@ export default function App() {
   const [saveError, setSaveError] = useState('')
 
   useEffect(() => {
-    loadData().then(setData).catch(() => setSaveError('Could not open local storage on this device.')).finally(() => setReady(true))
+    loadData().then(loaded => {
+      const baseline: AppData = { ...EMPTY, entries: [], requests: [], savingsGoals: [], debts: [], recurringRules: [], categories: [] }
+      setData(stampChangedEntities(baseline, loaded, loaded.member))
+    }).catch(() => setSaveError('Could not open local storage on this device.')).finally(() => setReady(true))
   }, [])
   useEffect(() => {
     if (ready) saveData(data).catch(() => setSaveError('Changes could not be saved locally.'))

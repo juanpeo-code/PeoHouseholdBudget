@@ -59,15 +59,15 @@ export async function acceptPairingInvite(input: {
 }): Promise<AcceptedPairing> {
   if (input.passphrase.length < 12) throw new Error('Use a passphrase of at least 12 characters.')
   const invite = readHouseholdInvite(input.fragment, input.now)
+  const [protectedHouseholdKey, protectedDeviceCredential] = await Promise.all([
+    protectHouseholdKey(invite.householdKey, input.passphrase),
+    protectDeviceCredential(invite.deviceCredential, input.passphrase)
+  ])
   const deviceTokenHash = await hashDeviceCredential(invite.deviceCredential)
   const accepted = await acceptRemoteInvite(input.baseUrl, invite.inviteId, deviceTokenHash)
   if (accepted.householdId !== invite.householdId || accepted.deviceId !== invite.deviceId || accepted.status !== 'active') {
     throw new Error('The invitation response did not match this device.')
   }
-  const [protectedHouseholdKey, protectedDeviceCredential] = await Promise.all([
-    protectHouseholdKey(invite.householdKey, input.passphrase),
-    protectDeviceCredential(invite.deviceCredential, input.passphrase)
-  ])
   return {
     householdId: invite.householdId,
     deviceId: invite.deviceId,

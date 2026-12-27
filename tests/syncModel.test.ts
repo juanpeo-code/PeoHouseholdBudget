@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { applySharedHouseholdSnapshot, mergeSyncRecordMaps, stampChangedEntities, toSharedHouseholdSnapshot } from '../src/syncModel'
+import { applySharedHouseholdSnapshot, mergeHouseholdData, mergeSyncRecordMaps, stampChangedEntities, toSharedHouseholdSnapshot } from '../src/syncModel'
 
 const base = {
   entries: [{ id: 'e1', title: 'Salary', amount: 1000 }],
@@ -53,6 +53,37 @@ describe('shared household sync model', () => {
     assert.ok(merged.records['entries:e1'])
     assert.ok(merged.records['requests:e1'])
     assert.equal(merged.conflicts.length, 0)
+  })
+
+  it('merges independent changes from two devices without losing either', () => {
+    const localBase = stampChangedEntities({ ...base, entries: [], requests: [] }, base, 'Juan', '2026-12-27T10:00:00.000Z')
+    const remoteBase = stampChangedEntities({ ...base, entries: [], requests: [] }, {
+      ...base,
+      entries: [{ ...base.entries[0], amount: 1500 }],
+      requests: [{ id: 'q1', title: 'Buy groceries' }],
+      member: 'Tracey'
+    }, 'Tracey', '2026-12-27T10:01:00.000Z')
+    const result = mergeHouseholdData(localBase, toSharedHouseholdSnapshot(remoteBase))
+    assert.equal(result.data.entries[0].amount, 1500)
+    assert.equal(result.data.requests[0].title, 'Buy groceries')
+    assert.equal(result.data.member, 'Juan')
+    assert.equal(result.conflicts.length, 0)
+  })
+
+  it('keeps a newer tombstone over an older entity version', () => {
+    const original = stampChangedEntities({ ...base, entries: [] }, base, 'Juan', '2026-12-27T10:00:00.000Z')
+    const removed = stampChangedEntities(base, { ...base, entries: [] }, 'Tracey', '2026-12-27T10:02:00.000Z')
+    const result = mergeHouseholdData(original, toSharedHouseholdSnapshot(removed))
+    assert.equal(result.data.entries.length, 0)
+    assert.ok(result.data.syncRecords?.['entries:e1'].deletedAt)
+  })
+
+  it('reports same-time divergent edits for user-visible resolution', () => {
+    const local = stampChangedEntities({ ...base, entries: [] }, { ...base, entries: [{ ...base.entries[0], amount: 1100 }] }, 'Juan', '2026-12-27T10:00:00.000Z')
+    const remote = stampChangedEntities({ ...base, entries: [] }, { ...base, entries: [{ ...base.entries[0], amount: 1200 }] }, 'Tracey', '2026-12-27T10:00:00.000Z')
+    const result = mergeHouseholdData(local, toSharedHouseholdSnapshot(remote))
+    assert.equal(result.conflicts.length, 1)
+    assert.ok([1100, 1200].includes(result.data.entries[0].amount))
   })
 
   it('does not confuse a voided transaction with a deletion tombstone', () => {

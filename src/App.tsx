@@ -133,7 +133,7 @@ export default function App() {
     const [year, monthNumber] = month.split('-').map(Number)
     return new Date(Date.UTC(year, monthNumber - 2, 1)).toISOString().slice(0, 7)
   })()
-  const previousEntries = data.entries.filter(item => item.date.startsWith(previousMonth))
+  const previousEntries = data.entries.filter(item => !item.voided && item.date.startsWith(previousMonth))
   const previousIncome = previousEntries.filter(item => item.type === 'income').reduce((sum, item) => sum + item.amount, 0)
   const previousOutgoings = previousEntries.filter(item => item.type !== 'income').reduce((sum, item) => sum + item.amount, 0)
 
@@ -151,7 +151,10 @@ export default function App() {
   function openEditRule(rule: RecurringRule) {
     setEditingRuleId(rule.id); setEditingEntryId(null); setShowForm(null)
     setFormTitle(rule.title); setFormAmount(String(rule.amount)); setFormCategory(rule.category)
-    setFormDate(rule.startDate.slice(0, 8) + String(rule.dayOfMonth).padStart(2, '0'))
+    const [year, monthNumber] = rule.startDate.slice(0, 7).split('-').map(Number)
+    const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate()
+    const day = Math.min(rule.dayOfMonth, lastDay)
+    setFormDate(rule.startDate.slice(0, 7) + '-' + String(day).padStart(2, '0'))
   }
   function deleteEntry(id: string) {
     const item = data.entries.find(entry => entry.id === id)

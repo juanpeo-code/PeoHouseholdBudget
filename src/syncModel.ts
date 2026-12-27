@@ -16,10 +16,8 @@ type SyncableData = {
 }
 
 const COLLECTIONS = ['entries', 'requests', 'savingsGoals', 'debts', 'recurringRules'] as const
-type CollectionName = typeof COLLECTIONS[number]
-
 function stable(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'undefined'
   if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']'
   const object = value as Record<string, unknown>
   return '{' + Object.keys(object).sort().map(key => JSON.stringify(key) + ':' + stable(object[key])).join(',') + '}'
@@ -104,8 +102,11 @@ export type SharedHouseholdSnapshot<T extends SyncableData = SyncableData> = Omi
 
 /** Strip device-only state before encryption or transmission. */
 export function toSharedHouseholdSnapshot<T extends SyncableData>(data: T): SharedHouseholdSnapshot<T> {
-  const { member: _deviceMember, syncRecords, ...shared } = data
-  return { ...shared, syncRecords: syncRecords ?? {} } as SharedHouseholdSnapshot<T>
+  const syncRecords = data.syncRecords ?? {}
+  const shared = { ...data } as Record<string, unknown>
+  delete shared.member
+  delete shared.syncRecords
+  return { ...shared, syncRecords } as SharedHouseholdSnapshot<T>
 }
 
 /** Restore shared data without overwriting the receiving device's selected member. */

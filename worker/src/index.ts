@@ -14,6 +14,8 @@ type Envelope = {
   ciphertext: string
 }
 
+type DeviceRow = { device_id: string; token_hash: string; status: string }
+
 function json(data: unknown, status: number, origin: string): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -21,7 +23,7 @@ function json(data: unknown, status: number, origin: string): Response {
       'content-type': 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'access-control-allow-origin': origin,
-      'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
+      'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
       'access-control-allow-headers': 'Authorization, Content-Type',
       'vary': 'Origin'
     }
@@ -33,28 +35,49 @@ async function sha256(value: string): Promise<string> {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
 
+function validId(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9-]{36}$/i.test(value)
+}
+
 function isEnvelope(value: unknown): value is Envelope {
   if (!value || typeof value !== 'object') return false
   const item = value as Record<string, unknown>
-  return item.version === 1
-    && typeof item.householdId === 'string'
+  return item.version === 1 && typeof item.householdId === 'string'
     && typeof item.deviceId === 'string'
     && Number.isSafeInteger(item.revision) && Number(item.revision) > 0
     && Number.isSafeInteger(item.parentRevision) && Number(item.parentRevision) >= 0
-    && typeof item.createdAt === 'string'
-    && typeof item.iv === 'string' && typeof item.ciphertext === 'string'
+    && typeof item.createdAt === 'string' && typeof item.iv === 'string'
+    && typeof item.ciphertext === 'string'
 }
 
-async function authorized(request: Request, householdId: string, env: Env): Promise<boolean> {
-  const authorization = request.headers.get('authorization') ?? ''
-  if (!authorization.startsWith('Bearer ')) return false
-  const token = authorization.slice(7)
+function bearer(request: Request): string {
+  const value = request.headers.get('authorization') ?? ''
+  return value.startsWith('Bearer ') ? value.slice(7) : ''
+}
+
+async function authorizedMaster(request: Request, householdId: string, env: Env): Promise<boolean> {
+  const token = bearer(request)
   if (token.length < 32 || token.length > 256) return false
   const row = await env.DB.prepare('SELECT token_hash FROM households WHERE household_id = ?')
     .bind(householdId).first<{ token_hash: string }>()
-  if (!row) return false
-  const supplied = await sha256(token)
-  return supplied === row.token_hash
+  return !!row && await sha256(token) === row.token_hash
+}
+
+async function authorizedDevice(request: Request, householdId: string, env: Env): Promise<boolean> {
+  const token = bearer(request)
+  if (token.length < 32 || token.length > 256) return false
+  const hash = await sha256(token)
+  const row = await env.DB.prepare(
+    'SELECT device_id FROM household_devices WHERE household_id = ? AND token_hash = ? AND status = ?'
+  ).bind(householdId, hash, 'active').first<{ device_id: string }>()
+  return !!row
+}
+
+async function authorized(request: Request, householdId: string, env: Env): Promise<boolean> {
+  // Transitional compatibility for the existing app integration. New paired clients
+  // should use device credentials; master-token access will be removed after migration.
+  return await authorizedDevice(request, householdId, env)
+    || await authorizedMaster(request, householdId, env)
 }
 
 export default {
@@ -63,36 +86,68 @@ export default {
     const allowedOrigins = env.CORS_ORIGIN.split(',').map(value => value.trim()).filter(Boolean)
     if (!allowedOrigins.includes(origin)) return new Response('Forbidden origin', { status: 403 })
     if (request.method === 'OPTIONS') {
-      return new Response(null, {
-        status: 204,
-        headers: {
-          'access-control-allow-origin': origin,
-          'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
-          'access-control-allow-headers': 'Authorization, Content-Type',
-          'access-control-max-age': '86400',
-          'vary': 'Origin'
-        }
-      })
+      return new Response(null, { status: 204, headers: {
+        'access-control-allow-origin': origin,
+        'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+        'access-control-allow-headers': 'Authorization, Content-Type',
+        'access-control-max-age': '86400', 'vary': 'Origin'
+      } })
     }
 
     const url = new URL(request.url)
-    if (url.pathname === '/health' && request.method === 'GET') return json({ ok: true, service: 'PeoHouseholdBudget sync' }, 200, origin)
+    if (url.pathname === '/health' && request.method === 'GET') {
+      return json({ ok: true, service: 'PeoHouseholdBudget sync' }, 200, origin)
+    }
     const parts = url.pathname.split('/').filter(Boolean)
     if (parts[0] !== 'v1' || parts[1] !== 'households') return json({ error: 'Not found' }, 404, origin)
 
     if (parts.length === 2 && request.method === 'POST') {
       const body = await request.json().catch(() => null) as { householdId?: unknown } | null
       const householdId = body?.householdId
-      const authorization = request.headers.get('authorization') ?? ''
-      const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : ''
-      if (typeof householdId !== 'string' || !/^[a-f0-9-]{36}$/i.test(householdId) || token.length < 32 || token.length > 256) {
+      const token = bearer(request)
+      if (!validId(householdId) || token.length < 32 || token.length > 256) {
         return json({ error: 'Invalid household registration.' }, 400, origin)
       }
-      const tokenHash = await sha256(token)
-      const result = await env.DB.prepare('INSERT OR IGNORE INTO households (household_id, token_hash, revision, envelope, created_at, updated_at) VALUES (?, ?, 0, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)')
-        .bind(householdId, tokenHash).run()
+      const result = await env.DB.prepare(
+        'INSERT OR IGNORE INTO households (household_id, token_hash, revision, envelope, created_at, updated_at) VALUES (?, ?, 0, NULL, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)'
+      ).bind(householdId, await sha256(token)).run()
       if (!result.meta.changes) return json({ error: 'Household already exists.' }, 409, origin)
       return json({ householdId, revision: 0 }, 201, origin)
+    }
+
+    if (parts.length === 4 && parts[2] && parts[3] === 'devices') {
+      const householdId = parts[2]
+      if (!await authorizedMaster(request, householdId, env)) return json({ error: 'Unauthorized.' }, 401, origin)
+
+      if (request.method === 'GET') {
+        const result = await env.DB.prepare(
+          'SELECT device_id, status, created_at, revoked_at FROM household_devices WHERE household_id = ? ORDER BY created_at'
+        ).bind(householdId).all()
+        return json({ devices: result.results }, 200, origin)
+      }
+
+      if (request.method === 'POST') {
+        const body = await request.json().catch(() => null) as { deviceId?: unknown; deviceToken?: unknown } | null
+        if (typeof body?.deviceId !== 'string' || !/^[a-zA-Z0-9_-]{8,128}$/.test(body.deviceId)
+          || typeof body.deviceToken !== 'string' || body.deviceToken.length < 32 || body.deviceToken.length > 256) {
+          return json({ error: 'Invalid device registration.' }, 400, origin)
+        }
+        const result = await env.DB.prepare(
+          "INSERT OR IGNORE INTO household_devices (household_id, device_id, token_hash, status, created_at) VALUES (?, ?, ?, 'active', CURRENT_TIMESTAMP)"
+        ).bind(householdId, body.deviceId, await sha256(body.deviceToken)).run()
+        if (!result.meta.changes) return json({ error: 'Device is already registered.' }, 409, origin)
+        return json({ deviceId: body.deviceId, status: 'active' }, 201, origin)
+      }
+    }
+
+    if (parts.length === 5 && parts[2] && parts[3] === 'devices' && parts[4] && request.method === 'DELETE') {
+      const householdId = parts[2]
+      if (!await authorizedMaster(request, householdId, env)) return json({ error: 'Unauthorized.' }, 401, origin)
+      const result = await env.DB.prepare(
+        "UPDATE household_devices SET status = 'revoked', revoked_at = CURRENT_TIMESTAMP WHERE household_id = ? AND device_id = ? AND status = 'active'"
+      ).bind(householdId, parts[4]).run()
+      if (!result.meta.changes) return json({ error: 'Active device not found.' }, 404, origin)
+      return json({ deviceId: parts[4], status: 'revoked' }, 200, origin)
     }
 
     if (parts.length === 3 && parts[2] && (request.method === 'GET' || request.method === 'PUT')) {
@@ -118,8 +173,9 @@ export default {
       if (body.envelope.parentRevision !== current.revision || body.envelope.revision !== current.revision + 1) {
         return json({ error: 'Revision conflict.', currentRevision: current.revision }, 409, origin)
       }
-      const result = await env.DB.prepare('UPDATE households SET revision = ?, envelope = ?, updated_at = CURRENT_TIMESTAMP WHERE household_id = ? AND revision = ?')
-        .bind(body.envelope.revision, JSON.stringify(body.envelope), householdId, current.revision).run()
+      const result = await env.DB.prepare(
+        'UPDATE households SET revision = ?, envelope = ?, updated_at = CURRENT_TIMESTAMP WHERE household_id = ? AND revision = ?'
+      ).bind(body.envelope.revision, JSON.stringify(body.envelope), householdId, current.revision).run()
       if (!result.meta.changes) return json({ error: 'Revision conflict.' }, 409, origin)
       return json({ revision: body.envelope.revision }, 200, origin)
     }

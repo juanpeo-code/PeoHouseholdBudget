@@ -1,5 +1,5 @@
 import { decryptSnapshot, encryptSnapshot } from './encryption'
-import { changeHouseholdKeyPassphrase, createProtectedHouseholdKey, unlockHouseholdKey } from './keyVault'
+import { changeHouseholdKeyPassphrase, createProtectedHouseholdKey, protectDeviceCredential, unlockDeviceCredential, unlockHouseholdKey } from './keyVault'
 import type { ProtectedHouseholdKey } from './keyVault'
 import type { SyncEnvelope } from './sync'
 
@@ -7,6 +7,7 @@ const DB_NAME = 'PeoHouseholdBudget'
 const STORE = 'app'
 const STATE_KEY = 'state'
 const VAULT_KEY = 'local-vault'
+const SYNC_SETTINGS_KEY = 'sync-settings'
 const LOCAL_HOUSEHOLD_ID = 'local-only'
 const LOCAL_DEVICE_ID = 'this-device'
 
@@ -28,17 +29,20 @@ function openDb(): Promise<IDBDatabase> {
   })
 }
 
-function readValues(db: IDBDatabase): Promise<{ state: unknown; vault: ProtectedHouseholdKey | undefined }> {
+function readValues(db: IDBDatabase): Promise<{ state: unknown; vault: ProtectedHouseholdKey | undefined; syncSettings: unknown }> {
   return new Promise((resolve, reject) => {
     const tx = db.transaction(STORE, 'readonly')
     const store = tx.objectStore(STORE)
     const stateRequest = store.get(STATE_KEY)
     const vaultRequest = store.get(VAULT_KEY)
+    const syncSettingsRequest = store.get(SYNC_SETTINGS_KEY)
     let state: unknown
     let vault: ProtectedHouseholdKey | undefined
+    let syncSettings: unknown
     stateRequest.onsuccess = () => { state = stateRequest.result }
     vaultRequest.onsuccess = () => { vault = vaultRequest.result }
-    tx.oncomplete = () => resolve({ state, vault })
+    syncSettingsRequest.onsuccess = () => { syncSettings = syncSettingsRequest.result }
+    tx.oncomplete = () => resolve({ state, vault, syncSettings })
     tx.onerror = () => reject(tx.error)
     tx.onabort = () => reject(tx.error ?? new Error('Could not read local budget storage.'))
   })
@@ -171,20 +175,50 @@ export function changeLocalPassphrase(currentPassphrase: string, newPassphrase: 
   return withLocalWriteLock(async () => {
     const db = await openDb()
     try {
-      const { vault } = await readValues(db)
+      const { vault, syncSettings } = await readValues(db)
       if (!vault) throw new Error('Local protection is not configured.')
       const replacement = await changeHouseholdKeyPassphrase(vault, currentPassphrase, newPassphrase)
+      let replacementSettings: Record<string, unknown> | undefined
+      if (syncSettings !== undefined) {
+        if (!syncSettings || typeof syncSettings !== 'object' || Array.isArray(syncSettings)) {
+          throw new Error('Saved sync settings are invalid; passphrase was not changed.')
+        }
+        const settings = syncSettings as Record<string, unknown>
+        const protectedDevice = settings.protectedDeviceCredential as ProtectedHouseholdKey
+        if (!protectedDevice || typeof protectedDevice !== 'object') {
+          throw new Error('Saved device credential is invalid; passphrase was not changed.')
+        }
+        const deviceCredential = await unlockDeviceCredential(protectedDevice, currentPassphrase)
+        replacementSettings = {
+          ...settings,
+          protectedDeviceCredential: await protectDeviceCredential(deviceCredential, newPassphrase)
+        }
+        if (settings.protectedAdminCredential !== undefined) {
+          const adminCredential = await unlockDeviceCredential(settings.protectedAdminCredential as ProtectedHouseholdKey, currentPassphrase)
+          replacementSettings.protectedAdminCredential = await protectDeviceCredential(adminCredential, newPassphrase)
+        }
+      }
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE, 'readwrite')
         const store = tx.objectStore(STORE)
-        const request = store.get(VAULT_KEY)
-        request.onsuccess = () => {
-          if (JSON.stringify(request.result) !== JSON.stringify(vault)) {
+        const vaultRequest = store.get(VAULT_KEY)
+        const settingsRequest = store.get(SYNC_SETTINGS_KEY)
+        let vaultRead = false
+        let settingsRead = false
+        let currentVault: unknown
+        let currentSettings: unknown
+        const commitIfReady = () => {
+          if (!vaultRead || !settingsRead) return
+          if (JSON.stringify(currentVault) !== JSON.stringify(vault)
+            || JSON.stringify(currentSettings) !== JSON.stringify(syncSettings)) {
             tx.abort()
             return
           }
           store.put(replacement, VAULT_KEY)
+          if (replacementSettings) store.put(replacementSettings, SYNC_SETTINGS_KEY)
         }
+        vaultRequest.onsuccess = () => { currentVault = vaultRequest.result; vaultRead = true; commitIfReady() }
+        settingsRequest.onsuccess = () => { currentSettings = settingsRequest.result; settingsRead = true; commitIfReady() }
         tx.oncomplete = () => resolve()
         tx.onerror = () => reject(tx.error)
         tx.onabort = () => reject(tx.error ?? new Error('Passphrase change was cancelled because the local vault changed.'))

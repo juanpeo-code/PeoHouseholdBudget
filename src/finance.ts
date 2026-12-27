@@ -27,7 +27,7 @@ export function getMonthOpeningBalance(
     selectedMonth,
     ...entries.map(entry => entry.date.slice(0, 7)),
     ...Object.keys(monthlyBalances)
-  ].filter(value => /^\\d{4}-\\d{2}$/.test(value)).sort()
+  ].filter(value => /^\\d{4}-\\d{2}$/.test(value) && value <= selectedMonth).sort()
 
   const firstMonth = relevantMonths[0] ?? selectedMonth
   let month = firstMonth

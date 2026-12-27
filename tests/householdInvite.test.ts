@@ -31,7 +31,7 @@ describe('household invitation links', () => {
   })
 
   it('rejects malformed invitation fragments', () => {
-    assert.throws(() => readHouseholdInvite('#invite=not-valid***', now), /malformed/)
+    assert.throws(() => readHouseholdInvite('#invite=not-valid***', now), /invalid or corrupted/)
     assert.throws(() => readHouseholdInvite('#other=value', now), /No household invitation/)
   })
 })

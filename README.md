@@ -55,3 +55,8 @@ The GitHub Actions workflow builds the PWA and deploys it to GitHub Pages. Enabl
 ## Encrypted backups
 
 The Settings screen can export a JSON backup containing the encrypted household snapshot and its passphrase-protected encryption key. Restore verifies the passphrase, authenticates/decrypts the snapshot, and validates the budget structure before replacing local records in one IndexedDB transaction. A failed validation or authentication does not intentionally replace the existing budget. Store exported files separately from the phone and keep the passphrase safe; losing both the device and passphrase means the backup cannot be decrypted. Backups are encrypted, but this implementation has not yet received an independent security review.
+
+
+## Passphrase management
+
+The Settings screen supports changing the local passphrase. The app first unlocks the existing household key with the current passphrase, then protects that same key with a fresh salt and IV under the new passphrase. The encrypted budget snapshot itself is not re-encrypted. The operation is serialized with local writes and commits the replacement vault record transactionally. Losing the passphrase still means the local data and backups cannot be decrypted; there is no password-reset or account-recovery service.

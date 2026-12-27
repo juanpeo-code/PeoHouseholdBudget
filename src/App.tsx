@@ -3,6 +3,8 @@ import { getMonthOpeningBalance } from './finance'
 import GoalsDebt from './GoalsDebt'
 import type { DebtAccount, SavingsGoal } from './goalsDebt'
 import { generateRecurringEntries } from './recurring'
+import { stampChangedEntities } from './syncModel'
+import type { SyncRecord } from './sync'
 import type { RecurringRule } from './recurring'
 import {
   Activity, ArrowDownLeft, ArrowUpRight, Bell, CalendarDays, Check, CheckCircle2,
@@ -45,6 +47,7 @@ type AppData = {
   savingsGoals?: SavingsGoal[]
   debts?: DebtAccount[]
   recurringRules?: RecurringRule[]
+  syncRecords?: Record<string, SyncRecord<unknown>>
 }
 const DB_NAME = 'PeoHouseholdBudget'
 const STORE = 'app'
@@ -82,6 +85,10 @@ const newId = () => crypto.randomUUID()
 
 export default function App() {
   const [data, setData] = useState<AppData>(EMPTY)
+  const updateData = (updater: (previous: AppData) => AppData) => setData(previous => {
+    const next = updater(previous)
+    return stampChangedEntities(previous, next, previous.member)
+  })
   const [ready, setReady] = useState(false)
   const [tab, setTab] = useState('Overview')
   const [showForm, setShowForm] = useState<EntryType | 'request' | null>(null)
@@ -107,7 +114,7 @@ export default function App() {
   useEffect(() => {
     if (!ready) return
     const generated = generateRecurringEntries(data.recurringRules ?? [], data.entries, month)
-    if (generated.length) setData(prev => ({ ...prev, entries: [...prev.entries, ...generated] }))
+    if (generated.length) updateData(prev => ({ ...prev, entries: [...prev.entries, ...generated] }))
   }, [ready, month, data.recurringRules, data.entries])
 
   const entries = useMemo(() => data.entries.filter(item => !item.voided && item.date.startsWith(month)), [data.entries, month])
@@ -247,7 +254,7 @@ export default function App() {
       <main className="main-content">
         <header className="topbar">
           <div><div className="eyebrow">YOUR HOUSEHOLD</div><h1>{tab === 'Overview' ? 'Good day, ' + data.member : tab}</h1></div>
-          <div className="top-actions"><label className="member-select"><span>Viewing as</span><select value={data.member} onChange={e => setData(p => ({ ...p, member: e.target.value }))}><option>Juan</option><option>Tracey</option></select></label><button className="icon-button notification-button" onClick={() => setTab('Requests')} aria-label="View requests"><Bell size={19}/>{pendingRequests.length > 0 && <i/>}</button></div>
+          <div className="top-actions"><label className="member-select"><span>Viewing as</span><select value={data.member} onChange={e => updateData(p => ({ ...p, member: e.target.value }))}><option>Juan</option><option>Tracey</option></select></label><button className="icon-button notification-button" onClick={() => setTab('Requests')} aria-label="View requests"><Bell size={19}/>{pendingRequests.length > 0 && <i/>}</button></div>
         </header>
 
         {saveError && <div className="notice warning">{saveError}</div>}

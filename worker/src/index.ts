@@ -115,6 +115,48 @@ export default {
       return json({ householdId, revision: 0 }, 201, origin)
     }
 
+    if (parts.length === 4 && parts[2] && parts[3] === 'invites' && request.method === 'POST') {
+      const householdId = parts[2]
+      if (!await authorizedMaster(request, householdId, env)) return json({ error: 'Unauthorized.' }, 401, origin)
+      const body = await request.json().catch(() => null) as {
+        inviteId?: unknown; deviceId?: unknown; deviceTokenHash?: unknown; expiresAt?: unknown
+      } | null
+      const now = Date.now()
+      if (typeof body?.inviteId !== 'string' || !/^[a-zA-Z0-9_-]{8,128}$/.test(body.inviteId)
+        || typeof body.deviceId !== 'string' || !/^[a-zA-Z0-9_-]{8,128}$/.test(body.deviceId)
+        || typeof body.deviceTokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(body.deviceTokenHash)
+        || typeof body.expiresAt !== 'number' || !Number.isSafeInteger(body.expiresAt)
+        || body.expiresAt <= now || body.expiresAt > now + 24 * 60 * 60 * 1000) {
+        return json({ error: 'Invalid or expired invitation registration.' }, 400, origin)
+      }
+      const result = await env.DB.prepare(
+        "INSERT INTO household_invites (invite_id, household_id, device_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)"
+      ).bind(body.inviteId, householdId, body.deviceId, body.deviceTokenHash, body.expiresAt).run()
+      if (!result.meta.changes) return json({ error: 'Invitation could not be created.' }, 409, origin)
+      return json({ inviteId: body.inviteId, deviceId: body.deviceId, expiresAt: body.expiresAt }, 201, origin)
+    }
+
+    if (parts.length === 5 && parts[1] === 'invites' && parts[2] && parts[3] === 'accept' && request.method === 'POST') {
+      const inviteId = parts[2]
+      const body = await request.json().catch(() => null) as { deviceTokenHash?: unknown } | null
+      if (typeof body?.deviceTokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(body.deviceTokenHash)) {
+        return json({ error: 'Invalid invitation credential.' }, 400, origin)
+      }
+      const insert = env.DB.prepare(
+        "INSERT INTO household_devices (household_id, device_id, token_hash, status, created_at) SELECT household_id, device_id, token_hash, 'active', CURRENT_TIMESTAMP FROM household_invites WHERE invite_id = ? AND token_hash = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?"
+      ).bind(inviteId, body.deviceTokenHash, Date.now())
+      const accept = env.DB.prepare(
+        "UPDATE household_invites SET accepted_at = CURRENT_TIMESTAMP WHERE invite_id = ? AND token_hash = ? AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at > ?"
+      ).bind(inviteId, body.deviceTokenHash, Date.now())
+      const results = await env.DB.batch([insert, accept])
+      if (!results[0]?.meta.changes) return json({ error: 'Invitation is invalid, expired, revoked, or already used.' }, 409, origin)
+      const row = await env.DB.prepare(
+        'SELECT household_id, device_id FROM household_invites WHERE invite_id = ?'
+      ).bind(inviteId).first<{ household_id: string; device_id: string }>()
+      if (!row) return json({ error: 'Invitation could not be confirmed.' }, 500, origin)
+      return json({ householdId: row.household_id, deviceId: row.device_id, status: 'active' }, 200, origin)
+    }
+
     if (parts.length === 4 && parts[2] && parts[3] === 'devices') {
       const householdId = parts[2]
       if (!await authorizedMaster(request, householdId, env)) return json({ error: 'Unauthorized.' }, 401, origin)

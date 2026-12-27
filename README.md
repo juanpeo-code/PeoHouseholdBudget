@@ -4,7 +4,7 @@ A private-by-design household budget PWA for two Android users.
 
 ## Current status
 
-**Local-first foundation and sync protocol groundwork.** The app provides an installable React PWA with an IndexedDB-backed household ledger. Client-side AES-256-GCM snapshot encryption, versioned sync envelopes, entity merge primitives, tombstones and conflict reporting are implemented and unit-tested. A live sync transport, household key exchange/device pairing, recovery, production threat review and push notifications are not implemented yet. Do not enter sensitive or real financial information until those pieces are complete.
+**Local-first foundation and sync protocol groundwork.** The app provides an installable React PWA with an IndexedDB-backed household ledger. Client-side AES-256-GCM snapshot encryption, versioned sync envelopes, entity-level change tracking, tombstones and conflict reporting are implemented and unit-tested. Shared household changes are now stamped locally as they occur; device-specific member selection is excluded from sync snapshots. A live sync transport, household key exchange/device pairing, recovery, production threat review and push notifications are not implemented yet. Do not enter sensitive or real financial information until those pieces are complete.
 
 ## Technology
 
@@ -12,7 +12,8 @@ A private-by-design household budget PWA for two Android users.
 - IndexedDB for on-device persistence
 - Web Crypto API for client-side AES-256-GCM encryption
 - Versioned sync envelopes with authenticated metadata
-- Entity-level merge primitives with conflict reporting and deletion tombstones
+- Entity-level change tracking and merge primitives with conflict reporting and deletion tombstones
+- Device-local preferences kept separate from shared household data
 - Cloudflare Workers + D1 is the selected zero-cost sync transport candidate (deployment still requires the household owner's Cloudflare account)
 - Firebase Cloud Messaging considered for push notifications
 - GitHub Pages for static hosting

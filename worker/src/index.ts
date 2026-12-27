@@ -75,7 +75,16 @@ async function authorizedDeviceId(request: Request, householdId: string, env: En
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url)
     const origin = request.headers.get('origin') ?? ''
+    // Permit origin-less health probes (browser address bar, uptime checks) without
+    // weakening CORS for any authenticated or data-bearing API route.
+    if (url.pathname === '/health' && request.method === 'GET' && !origin) {
+      return new Response(JSON.stringify({ ok: true, service: 'PeoHouseholdBudget sync' }), {
+        status: 200,
+        headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }
+      })
+    }
     const allowedOrigins = env.CORS_ORIGIN.split(',').map(value => value.trim()).filter(Boolean)
     if (!allowedOrigins.includes(origin)) return new Response('Forbidden origin', { status: 403 })
     if (request.method === 'OPTIONS') {
@@ -87,7 +96,6 @@ export default {
       } })
     }
 
-    const url = new URL(request.url)
     if (url.pathname === '/health' && request.method === 'GET') {
       return json({ ok: true, service: 'PeoHouseholdBudget sync' }, 200, origin)
     }

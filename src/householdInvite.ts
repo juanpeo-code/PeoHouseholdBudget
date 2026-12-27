@@ -7,6 +7,9 @@ export type HouseholdInvite = {
   householdId: string
   householdKey: string
   issuerDeviceId: string
+  inviteId: string
+  deviceId: string
+  deviceCredential: string
   createdAt: number
   expiresAt: number
 }
@@ -40,11 +43,11 @@ function isValidKey(value: string): boolean {
  * Anyone holding the link can use it until expiry; do not post it publicly.
  */
 export function createHouseholdInvite(
-  input: { householdId: string; householdKey: string; issuerDeviceId: string },
+  input: { householdId: string; householdKey: string; issuerDeviceId: string; inviteId: string; deviceId: string; deviceCredential: string },
   appUrl: string,
   now = Date.now()
 ): string {
-  if (!input.householdId || !input.issuerDeviceId || !isValidKey(input.householdKey)) {
+  if (!input.householdId || !input.issuerDeviceId || !input.inviteId || !input.deviceId || !/^[A-Za-z0-9_-]{43}$/.test(input.deviceCredential) || !isValidKey(input.householdKey)) {
     throw new Error('Household invitation details are incomplete or invalid.')
   }
   const base = new URL(appUrl)
@@ -78,6 +81,9 @@ export function readHouseholdInvite(fragment: string, now = Date.now()): Househo
   const invite = value as Record<string, unknown>
   if (invite.version !== 1 || typeof invite.householdId !== 'string' || !invite.householdId
     || typeof invite.issuerDeviceId !== 'string' || !invite.issuerDeviceId
+    || typeof invite.inviteId !== 'string' || !invite.inviteId
+    || typeof invite.deviceId !== 'string' || !invite.deviceId
+    || typeof invite.deviceCredential !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(invite.deviceCredential)
     || typeof invite.householdKey !== 'string' || !isValidKey(invite.householdKey)
     || typeof invite.createdAt !== 'number' || typeof invite.expiresAt !== 'number'
     || !Number.isSafeInteger(invite.createdAt) || !Number.isSafeInteger(invite.expiresAt)

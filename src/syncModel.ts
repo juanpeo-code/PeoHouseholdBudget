@@ -149,7 +149,7 @@ export function mergeHouseholdData<T extends SyncableData>(
       .filter(record => record.id.startsWith(prefix) && !record.deletedAt)
       .map(record => record.value as Identified)
     const localOrder = new Map(((local[collection] ?? []) as Identified[]).map((item, index) => [item.id, index]))
-    const remoteOrder = new Map((((remote as Record<string, unknown>)[collection] as Identified[] | undefined) ?? []).map((item, index) => [item.id, index]))
+    const remoteOrder = new Map((((remote as unknown as Record<string, unknown>)[collection] as Identified[] | undefined) ?? []).map((item, index) => [item.id, index]))
     values.sort((a, b) => {
       const aOrder = localOrder.get(a.id) ?? ((remoteOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) + 1_000_000)
       const bOrder = localOrder.get(b.id) ?? ((remoteOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER) + 1_000_000)

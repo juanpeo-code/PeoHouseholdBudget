@@ -2,6 +2,7 @@ import { createDeviceCredential, createHouseholdAdminCredential } from './device
 import { createHouseholdKey } from './encryption'
 import { protectDeviceCredential, protectHouseholdKey } from './keyVault'
 import { createPairingInvite, acceptPairingInvite } from './pairing'
+import { unlockSyncCredentials } from './syncSettings'
 import { syncHousehold } from './syncEngine'
 import { saveSyncSettings, type StoredSyncSettings } from './syncSettings'
 import type { SyncableData } from './syncModel'
@@ -39,8 +40,6 @@ export async function createHouseholdInvitation(input: {
   passphrase: string
   appUrl: string
 }): Promise<string> {
-  const { unlockSyncCredentials } = await import('./syncSettings')
-  const { createPairingInvite } = await import('./pairing')
   const secrets = await unlockSyncCredentials(input.settings, input.passphrase)
   if (!secrets.adminCredential) throw new Error('Only the household administrator can create invitations.')
   const invite = await createPairingInvite({

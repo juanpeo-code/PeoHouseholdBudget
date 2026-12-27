@@ -148,12 +148,22 @@ export function mergeHouseholdData<T extends SyncableData>(
     const values = Object.values(merged.records)
       .filter(record => record.id.startsWith(prefix) && !record.deletedAt)
       .map(record => record.value as Identified)
+    const localOrder = new Map(((local[collection] ?? []) as Identified[]).map((item, index) => [item.id, index]))
+    const remoteOrder = new Map((((remote as Record<string, unknown>)[collection] as Identified[] | undefined) ?? []).map((item, index) => [item.id, index]))
+    values.sort((a, b) => {
+      const aOrder = localOrder.get(a.id) ?? ((remoteOrder.get(a.id) ?? Number.MAX_SAFE_INTEGER) + 1_000_000)
+      const bOrder = localOrder.get(b.id) ?? ((remoteOrder.get(b.id) ?? Number.MAX_SAFE_INTEGER) + 1_000_000)
+      return aOrder - bOrder || a.id.localeCompare(b.id)
+    })
     ;(data as Record<string, unknown>)[collection] = values
   }
 
   const categoryRecords = Object.values(merged.records).filter(record => record.id.startsWith('categories:'))
   if (categoryRecords.length) {
-    data.categories = categoryRecords.filter(record => !record.deletedAt).map(record => String(record.value))
+    const categoryValues = categoryRecords.filter(record => !record.deletedAt).map(record => String(record.value))
+    const localCategoryOrder = new Map(local.categories.map((value, index) => [value, index]))
+    const remoteCategoryOrder = new Map((((remote as Record<string, unknown>).categories as string[] | undefined) ?? []).map((value, index) => [value, index]))
+    data.categories = categoryValues.sort((a, b) => (localCategoryOrder.get(a) ?? ((remoteCategoryOrder.get(a) ?? Number.MAX_SAFE_INTEGER) + 1_000_000)) - (localCategoryOrder.get(b) ?? ((remoteCategoryOrder.get(b) ?? Number.MAX_SAFE_INTEGER) + 1_000_000)) || a.localeCompare(b))
   }
 
   const startingBalance = merged.records['settings:startingBalance']

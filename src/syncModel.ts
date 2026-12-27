@@ -148,7 +148,7 @@ export function mergeHouseholdData<T extends SyncableData>(
     const values = Object.values(merged.records)
       .filter(record => record.id.startsWith(prefix) && !record.deletedAt)
       .map(record => record.value as Identified)
-    data[collection] = values as T[typeof collection]
+    ;(data as Record<string, unknown>)[collection] = values
   }
 
   const categoryRecords = Object.values(merged.records).filter(record => record.id.startsWith('categories:'))

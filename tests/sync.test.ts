@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mergeSyncRecords, validateSyncEnvelope } from '../src/sync'
-import { createHouseholdKey, decryptSnapshot, encryptSnapshot } from '../src/encryption'
+import { createHouseholdKey, decryptSnapshot, deriveSyncAuthToken, encryptSnapshot } from '../src/encryption'
 
 test('merges records from both devices by stable ID and latest update', () => {
   const result = mergeSyncRecords(
@@ -52,4 +52,12 @@ test('rejects a snapshot encrypted with a different household key', async () => 
   const wrongKey = await createHouseholdKey()
   const envelope = await encryptSnapshot({ secret: 'household data' }, { householdId: 'home-1', deviceId: 'phone-1', revision: 1, parentRevision: 0 }, key)
   await assert.rejects(() => decryptSnapshot(envelope, wrongKey))
+})
+
+test('derives a separate stable sync credential for each household', async () => {
+  const key = await createHouseholdKey()
+  const token = await deriveSyncAuthToken(key, 'home-1')
+  assert.equal(token, await deriveSyncAuthToken(key, 'home-1'))
+  assert.notEqual(token, key)
+  assert.notEqual(token, await deriveSyncAuthToken(key, 'home-2'))
 })

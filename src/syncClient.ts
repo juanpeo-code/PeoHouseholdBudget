@@ -5,6 +5,8 @@ export type RemoteSnapshot = {
   envelope: SyncEnvelope | null
 }
 
+export type RemoteInvite = { inviteId: string; deviceId: string; expiresAt: number }
+
 export type RemoteDevice = {
   device_id: string
   status: 'active' | 'revoked'
@@ -61,4 +63,28 @@ export async function pushRemoteSnapshot(baseUrl: string, householdId: string, a
   return request(baseUrl, '/v1/households/' + encodeURIComponent(householdId), authToken, {
     method: 'PUT', body: JSON.stringify({ envelope })
   })
+}
+
+
+export async function createRemoteInvite(
+  baseUrl: string, householdId: string, masterToken: string,
+  input: { inviteId: string; deviceId: string; deviceTokenHash: string; expiresAt: number }
+): Promise<RemoteInvite> {
+  return request(baseUrl, '/v1/households/' + encodeURIComponent(householdId) + '/invites', masterToken, {
+    method: 'POST', body: JSON.stringify(input)
+  })
+}
+
+export async function acceptRemoteInvite(
+  baseUrl: string, inviteId: string, deviceTokenHash: string
+): Promise<{ householdId: string; deviceId: string; status: 'active' }> {
+  const response = await fetch(baseUrl.replace(/\\/$/, '') + '/v1/invites/' + encodeURIComponent(inviteId) + '/accept', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ deviceTokenHash }),
+    cache: 'no-store'
+  })
+  const body = await response.json().catch(() => ({})) as Record<string, unknown>
+  if (!response.ok) throw new SyncApiError(typeof body.error === 'string' ? body.error : 'Invitation acceptance failed.', response.status)
+  return body as { householdId: string; deviceId: string; status: 'active' }
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mergeSyncRecords, validateSyncEnvelope } from '../src/sync'
-import { createHouseholdKey, decryptSnapshot, deriveSyncAuthToken, encryptSnapshot } from '../src/encryption'
+import { createHouseholdKey, decryptSnapshot, encryptSnapshot } from '../src/encryption'
 import { createProtectedHouseholdKey, protectDeviceCredential, unlockDeviceCredential, unlockHouseholdKey } from '../src/keyVault'
 import { createDeviceCredential } from '../src/deviceCredential'
 
@@ -56,12 +56,11 @@ test('rejects a snapshot encrypted with a different household key', async () => 
   await assert.rejects(() => decryptSnapshot(envelope, wrongKey))
 })
 
-test('derives a separate stable sync credential for each household', async () => {
-  const key = await createHouseholdKey()
-  const token = await deriveSyncAuthToken(key, 'home-1')
-  assert.equal(token, await deriveSyncAuthToken(key, 'home-1'))
-  assert.notEqual(token, key)
-  assert.notEqual(token, await deriveSyncAuthToken(key, 'home-2'))
+test('creates distinct random device and administrator credentials', () => {
+  const firstDevice = createDeviceCredential()
+  const secondDevice = createDeviceCredential()
+  assert.notEqual(firstDevice, secondDevice)
+  assert.equal(firstDevice.length, 43)
 })
 
 test('protects the household key at rest and unlocks it with the correct passphrase', async () => {

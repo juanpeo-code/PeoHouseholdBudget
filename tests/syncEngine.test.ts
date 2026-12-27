@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { createHouseholdKey, deriveSyncAuthToken } from '../src/encryption'
+import { createHouseholdKey } from '../src/encryption'
+import { createDeviceCredential } from '../src/deviceCredential'
 import { syncHousehold } from '../src/syncEngine'
 import { stampChangedEntities } from '../src/syncModel'
 
@@ -18,6 +19,7 @@ describe('encrypted household sync orchestration', () => {
         exists = true
         return new Response(JSON.stringify({ householdId: '12345678-1234-1234-1234-123456789abc', revision: 0 }), { status: 201 })
       }
+      if (url.pathname.endsWith('/devices') && method === 'POST') return new Response(JSON.stringify({ deviceId: 'device-juan', status: 'active' }), { status: 201 })
       if (url.pathname.endsWith('/12345678-1234-1234-1234-123456789abc') && method === 'GET') {
         if (!exists) return new Response(JSON.stringify({ error: 'Unauthorized.' }), { status: 401 })
         return new Response(JSON.stringify({ revision, envelope }), { status: 200 })
@@ -35,7 +37,8 @@ describe('encrypted household sync orchestration', () => {
     try {
       const householdId = '12345678-1234-1234-1234-123456789abc'
       const householdKey = await createHouseholdKey()
-      const authToken = await deriveSyncAuthToken(householdKey, householdId)
+      const adminToken = createDeviceCredential()
+      const firstDeviceCredential = createDeviceCredential()
       const base = {
         entries: [{ id: 'salary', title: 'Salary', amount: 1000 }],
         requests: [],
@@ -53,7 +56,8 @@ describe('encrypted household sync orchestration', () => {
         baseUrl: 'https://sync.test',
         householdId,
         deviceId: 'device-juan',
-        authToken,
+        adminToken,
+        deviceCredential: firstDeviceCredential,
         householdKey,
         createIfMissing: true
       }, () => '2026-12-27T10:01:00.000Z')
@@ -69,7 +73,7 @@ describe('encrypted household sync orchestration', () => {
         baseUrl: 'https://sync.test',
         householdId,
         deviceId: 'device-tracey',
-        authToken,
+        deviceCredential: createDeviceCredential(),
         householdKey
       }, () => '2026-12-27T10:03:00.000Z')
       assert.equal(second.revision, 2)

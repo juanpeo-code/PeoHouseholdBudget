@@ -3,7 +3,7 @@ import { getMonthOpeningBalance } from './finance'
 import GoalsDebt from './GoalsDebt'
 import type { DebtAccount, SavingsGoal } from './goalsDebt'
 import { generateRecurringEntries } from './recurring'
-import { stampChangedEntities } from './syncModel'
+import { stampChangedEntities } from './syncModel'\nimport { inspectLocalVault, protectLocalData, saveEncryptedLocalData, unlockLocalData } from './localStorage'\nimport type { LocalVaultStatus } from './localStorage'
 import type { SyncRecord } from './sync'
 import type { RecurringRule } from './recurring'
 import {
@@ -49,35 +49,9 @@ type AppData = {
   recurringRules?: RecurringRule[]
   syncRecords?: Record<string, SyncRecord<unknown>>
 }
-const DB_NAME = 'PeoHouseholdBudget'
-const STORE = 'app'
 const DEFAULT_CATEGORIES = ['Groceries', 'Utilities', 'Transport', 'Medical', 'School & children', 'Home', 'Subscriptions', 'Savings', 'Debt', 'Personal', 'Other']
 const EMPTY: AppData = { entries: [], requests: [], startingBalance: 0, member: 'Juan', categories: DEFAULT_CATEGORIES, savingsGoals: [], debts: [], recurringRules: [] }
 
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 1)
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE)
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
-  })
-}
-async function loadData(): Promise<AppData> {
-  const db = await openDb()
-  return new Promise((resolve, reject) => {
-    const request = db.transaction(STORE, 'readonly').objectStore(STORE).get('state')
-    request.onsuccess = () => resolve(request.result ?? EMPTY)
-    request.onerror = () => reject(request.error)
-  })
-}
-async function saveData(data: AppData) {
-  const db = await openDb()
-  return new Promise<void>((resolve, reject) => {
-    const request = db.transaction(STORE, 'readwrite').objectStore(STORE).put(data, 'state')
-    request.onsuccess = () => resolve()
-    request.onerror = () => reject(request.error)
-  })
-}
 const money = (value: number) => new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(value)
 const today = () => new Date().toISOString().slice(0, 10)
 const currentMonth = () => today().slice(0, 7)
@@ -89,7 +63,7 @@ export default function App() {
     const next = updater(previous)
     return stampChangedEntities(previous, next, previous.member)
   })
-  const [ready, setReady] = useState(false)
+  const [ready, setReady] = useState(false)\n  const [vaultStatus, setVaultStatus] = useState<LocalVaultStatus | null>(null)\n  const [unlocked, setUnlocked] = useState(false)\n  const [encryptionKey, setEncryptionKey] = useState('')\n  const [passphrase, setPassphrase] = useState('')\n  const [passphraseConfirm, setPassphraseConfirm] = useState('')\n  const [vaultError, setVaultError] = useState('')
   const [tab, setTab] = useState('Overview')
   const [showForm, setShowForm] = useState<EntryType | 'request' | null>(null)
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null)
@@ -106,16 +80,44 @@ export default function App() {
   const [saveError, setSaveError] = useState('')
 
   useEffect(() => {
-    loadData().then(loaded => {
-      const baseline: AppData = { ...EMPTY, entries: [], requests: [], savingsGoals: [], debts: [], recurringRules: [], categories: [] }
-      setData(stampChangedEntities(baseline, loaded, loaded.member))
-    }).catch(() => setSaveError('Could not open local storage on this device.')).finally(() => setReady(true))
+    inspectLocalVault().then(info => setVaultStatus(info.status))
+      .catch(() => setVaultError('Could not open local storage on this device.'))
+      .finally(() => setReady(true))
   }, [])
+  async function openProtectedBudget() {
+    setVaultError('')
+    if (passphrase.length < 12) {
+      setVaultError('Use a passphrase of at least 12 characters.')
+      return
+    }
+    try {
+      if (vaultStatus === 'new' || vaultStatus === 'legacy') {
+        if (passphrase !== passphraseConfirm) {
+          setVaultError('The passphrases do not match.')
+          return
+        }
+        await protectLocalData(passphrase, EMPTY)
+      }
+      const opened = await unlockLocalData(passphrase)
+      const loaded = opened.data as AppData
+      if (!loaded || !Array.isArray(loaded.entries) || !Array.isArray(loaded.requests)) {
+        throw new Error('The saved household budget has an invalid data format.')
+      }
+      const baseline: AppData = { ...EMPTY, entries: [], requests: [], savingsGoals: [], debts: [], recurringRules: [], categories: [] }
+      setData(stampChangedEntities(baseline, { ...EMPTY, ...loaded }, loaded.member))
+      setEncryptionKey(opened.householdKey)
+      setUnlocked(true)
+      setPassphrase('')
+      setPassphraseConfirm('')
+    } catch {
+      setVaultError(vaultStatus === 'locked' ? 'Could not unlock. Check your passphrase and try again.' : 'Could not protect this device. Your existing data has not been intentionally cleared.')
+    }
+  }
   useEffect(() => {
-    if (ready) saveData(data).catch(() => setSaveError('Changes could not be saved locally.'))
-  }, [data, ready])
+    if (ready && unlocked && encryptionKey) saveEncryptedLocalData(data, encryptionKey).catch(() => setSaveError('Encrypted changes could not be saved locally.'))
+  }, [data, ready, unlocked, encryptionKey])
   useEffect(() => {
-    if (!ready) return
+    if (!ready || !unlocked) return
     const generated = generateRecurringEntries(data.recurringRules ?? [], data.entries, month)
     if (generated.length) updateData(prev => ({ ...prev, entries: [...prev.entries, ...generated] }))
   }, [ready, month, data.recurringRules, data.entries])
@@ -244,6 +246,18 @@ export default function App() {
     { label: 'Reports', icon: TrendingUp }, { label: 'Settings', icon: Settings2 }
   ]
   if (!ready) return <main className="loading"><div className="brand-mark">P</div><p>Opening your household budget…</p></main>
+  if (!unlocked) return <main className="loading"><section className="settings-card" style={{ width: 'min(92vw, 440px)', textAlign: 'left' }}>
+    <div className="brand"><div className="brand-mark">P</div><div><strong>PeoHousehold</strong><span>PRIVATE HOUSEHOLD FINANCES</span></div></div>
+    <h2>{vaultStatus === 'locked' ? 'Unlock your budget' : 'Protect this device'}</h2>
+    <p>{vaultStatus === 'legacy' ? 'Your existing budget will be encrypted on this device before it is opened. The migration keeps your current records.' : vaultStatus === 'new' ? 'Create a private passphrase to encrypt your household budget on this device.' : 'Your financial records are encrypted at rest. Enter your passphrase to unlock them.'}</p>
+    <form onSubmit={event => { event.preventDefault(); void openProtectedBudget() }}>
+      <label className="field-label">Passphrase<input type="password" autoComplete="current-password" minLength={12} required value={passphrase} onChange={event => setPassphrase(event.target.value)} placeholder="At least 12 characters"/></label>
+      {vaultStatus !== 'locked' && <label className="field-label">Confirm passphrase<input type="password" autoComplete="new-password" minLength={12} required value={passphraseConfirm} onChange={event => setPassphraseConfirm(event.target.value)} placeholder="Enter it again"/></label>}
+      {vaultError && <div className="notice warning">{vaultError}</div>}
+      <button type="submit" className="primary-button" style={{ width: '100%' }}>{vaultStatus === 'locked' ? 'Unlock budget' : 'Encrypt and continue'}</button>
+    </form>
+    <p className="muted small">Important: this passphrase cannot be reset by the app. If it is lost and no recovery copy exists, the encrypted data cannot be recovered.</p>
+  </section></main>
 
   return (
     <div className="app-shell">

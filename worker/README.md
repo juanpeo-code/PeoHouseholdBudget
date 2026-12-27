@@ -1,6 +1,6 @@
 # PeoHouseholdBudget sync service
 
-This Worker stores only encrypted snapshot envelopes. It never receives the household AES encryption key. The app derives a separate master bearer credential; paired devices can receive independent random device credentials. The Worker stores only SHA-256 verifiers.
+This Worker stores only encrypted snapshot envelopes. It never receives the household AES encryption key. The household administrator holds a separate random administrator credential. Each device has its own independent random credential. The Worker stores only SHA-256 verifiers; household encryption keys are never used as authentication credentials.
 
 ## Prerequisites
 
@@ -34,9 +34,9 @@ npx wrangler deploy
 - `DELETE /v1/households/:id/devices/:deviceId` — revoke one active device.
 - `POST /v1/households/:id/invites` — create a 24-hour invitation using a device ID, invite ID and SHA-256 credential verifier; the raw device credential is never sent to the Worker.
 - `POST /v1/invites/:inviteId/accept` — atomically accept an invitation once and activate its device credential. Expiry and single-use status are enforced by D1.
-- `GET /v1/households/:id` and `PUT /v1/households/:id` — fetch/publish encrypted snapshots using a device credential or, temporarily, the legacy master credential.
+- `GET /v1/households/:id` and `PUT /v1/households/:id` — fetch/publish encrypted snapshots using an active device credential only.
 
-The master credential remains an administrative recovery credential. Existing app clients still use it; the app must be updated to issue and use per-device credentials before the legacy path can be removed. Device tokens are bearer secrets and must only be stored in protected local storage.
+The administrator credential is restricted to household registration, invitation creation and device management. It cannot read or write snapshots. Snapshot access requires an active per-device credential, and revoking a device immediately blocks its future sync requests. Device credentials must only be stored in protected local storage.
 
 The invitation API and D1 lifecycle are implemented. The app-side pairing screen and end-to-end integration are still outstanding. The invitation payload carries the raw device credential and household encryption key only in the URL fragment; the raw device credential is hashed locally before server registration and acceptance. The Worker stores only the verifier, enforces a maximum 24-hour expiry, and consumes each invitation once.
 

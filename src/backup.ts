@@ -116,6 +116,7 @@ export async function restoreEncryptedBackup(contents: string, passphrase: strin
       const store = tx.objectStore(STORE)
       store.put(backup.state, STATE_KEY)
       store.put(backup.protectedKey, VAULT_KEY)
+      store.delete('sync-settings')
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
       tx.onabort = () => reject(tx.error ?? new Error('Restore was cancelled; existing local data was kept.'))

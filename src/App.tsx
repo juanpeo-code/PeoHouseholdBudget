@@ -5,6 +5,7 @@ import type { DebtAccount, SavingsGoal } from './goalsDebt'
 import { generateRecurringEntries } from './recurring'
 import { stampChangedEntities } from './syncModel'
 import { inspectLocalVault, protectLocalData, saveEncryptedLocalData, unlockLocalData } from './localStorage'
+import { createEncryptedBackup, restoreEncryptedBackup } from './backup'
 import type { LocalVaultStatus } from './localStorage'
 import type { SyncRecord } from './sync'
 import type { RecurringRule } from './recurring'
@@ -86,6 +87,8 @@ export default function App() {
   const [formReminder, setFormReminder] = useState('')
   const [newCategory, setNewCategory] = useState('')
   const [saveError, setSaveError] = useState('')
+  const [backupMessage, setBackupMessage] = useState('')
+  const [backupBusy, setBackupBusy] = useState(false)
 
   useEffect(() => {
     inspectLocalVault().then(info => setVaultStatus(info.status))
@@ -124,6 +127,43 @@ export default function App() {
   useEffect(() => {
     if (ready && unlocked && encryptionKey) saveEncryptedLocalData(data, encryptionKey).catch(() => setSaveError('Encrypted changes could not be saved locally.'))
   }, [data, ready, unlocked, encryptionKey])
+  async function exportBackup() {
+    if (!encryptionKey || backupBusy) return
+    setBackupBusy(true)
+    setBackupMessage('')
+    try {
+      const contents = await createEncryptedBackup(encryptionKey)
+      const blob = new Blob([contents], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'PeoHouseholdBudget-backup-' + today() + '.json'
+      link.click()
+      URL.revokeObjectURL(url)
+      setBackupMessage('Encrypted backup exported. Store it somewhere private and separate from this phone.')
+    } catch (error) {
+      setBackupMessage(error instanceof Error ? error.message : 'Backup export failed.')
+    } finally { setBackupBusy(false) }
+  }
+
+  async function importBackup(file: File | undefined) {
+    if (!file || backupBusy) return
+    const backupPassphrase = window.prompt('Enter the passphrase used when this backup was created:')
+    if (!backupPassphrase) return
+    setBackupBusy(true)
+    setBackupMessage('')
+    try {
+      const restored = await restoreEncryptedBackup(await file.text(), backupPassphrase) as AppData
+      const opened = await unlockLocalData(backupPassphrase)
+      setData(stampChangedEntities({ ...EMPTY, entries: [], requests: [], categories: [] }, { ...EMPTY, ...restored }, restored.member))
+      setEncryptionKey(opened.householdKey)
+      setUnlocked(true)
+      setBackupMessage('Backup restored and verified successfully.')
+    } catch (error) {
+      setBackupMessage(error instanceof Error ? error.message : 'Backup restore failed. Existing data was not replaced.')
+    } finally { setBackupBusy(false) }
+  }
+
   useEffect(() => {
     if (!ready || !unlocked) return
     const generated = generateRecurringEntries(data.recurringRules ?? [], data.entries, month)
@@ -318,7 +358,7 @@ export default function App() {
           onUpdateDebt={(id, balance) => updateData(prev => ({ ...prev, debts: (prev.debts ?? []).map(debt => debt.id === id ? { ...debt, balance } : debt) }))}
         />}
         {tab === 'Reports' && <><div className="section-heading"><div><h2>Monthly comparison</h2><p>{new Date(month + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })} compared with {new Date(previousMonth + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })}</p></div><label className="month-picker"><CalendarDays size={16}/><input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div><section className="stat-grid"><div className="stat-card"><div><span>Income this month</span><strong>{money(totalIncome)}</strong><small>Previous: {money(previousIncome)}</small></div></div><div className="stat-card"><div><span>Outgoings this month</span><strong>{money(totalOutgoings)}</strong><small>Previous: {money(previousOutgoings)}</small></div></div><div className="stat-card"><div><span>Net cashflow</span><strong>{money(totalIncome-totalOutgoings)}</strong><small>Previous: {money(previousIncome-previousOutgoings)}</small></div></div></section><div className="section-heading"><div><h2>Spending by category</h2><p>Recorded expenses for the selected month, compared with each category's limit.</p></div></div><div className="transaction-list">{categorySpending.length ? categorySpending.map(item=><div className="transaction-row" key={item.category}><div className="transaction-details"><strong>{item.category}</strong><span>{item.limit > 0 ? (item.spent/item.limit*100).toFixed(0)+'% of '+money(item.limit)+' limit' : 'No monthly limit set'}</span></div><div className="transaction-end"><strong>{money(item.spent)}</strong>{item.limit > 0 && <span className={item.spent>item.limit?'status-tag cancelled':'status-tag completed'}>{item.spent>item.limit?'Over limit':'Within limit'}</span>}</div></div>) : <div className="empty-state"><strong>No spending recorded yet</strong><span>Expenses will appear here as you add them.</span></div>}</div></>}
-        {tab === 'Settings' && <div className="settings-layout"><section className="settings-card"><div className="settings-title"><div><h2>Household settings</h2><p>Personalise this device's local workspace.</p></div><Settings2 size={20}/></div><label className="field-label">Your name on this device<select value={data.member} onChange={e => updateData(p=>({...p,member:e.target.value}))}><option>Juan</option><option>Tracey</option></select></label><label className="field-label">Opening balance for {new Date(month + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })}<input type="number" step="0.01" value={data.monthlyBalances?.[month] ?? openingBalance} placeholder="0.00" onChange={e=>updateData(p=>({...p,monthlyBalances:{...(p.monthlyBalances ?? {}),[month]:Number(e.target.value)}}))}/><small>Set the cash available at the start of this month. If left unchanged, the app carries forward the previous month's actual closing balance.</small></label><div className="category-heading"><div><strong>Transaction categories</strong><span>Customise the categories available when adding entries.</span></div></div><div className="category-chips">{data.categories.map(c=><span key={c}>{c}</span>)}</div><div className="category-heading"><div><strong>Monthly category limits</strong><span>Set a spending ceiling for categories where you want an alert.</span></div></div><div className="budget-settings">{data.categories.map(category=><label className="field-label budget-field" key={category}>{category}<input aria-label={category + ' monthly limit'} type="number" min="0" step="0.01" placeholder="No limit" value={data.categoryBudgets?.[category] ?? ''} onChange={e=>updateData(p=>({...p,categoryBudgets:{...(p.categoryBudgets ?? {}),[category]:e.target.value===''?0:Number(e.target.value)}}))}/></label>)}</div><div className="inline-add"><input value={newCategory} onChange={e=>setNewCategory(e.target.value)} placeholder="New category"/><button className="secondary-button" onClick={addCustomCategory}><Plus size={15}/> Add</button></div></section><section className="settings-card privacy-card"><div className="privacy-symbol"><Activity size={20}/></div><h3>Local-first preview</h3><p>This version saves data in this browser on this phone. It does not yet share data with Tracey's device or encrypt records for cloud sync.</p><div className="privacy-line"><CheckCircle2 size={16}/> No paid database</div><div className="privacy-line"><CheckCircle2 size={16}/> Offline data storage</div><button className="secondary-button" onClick={() => { setEncryptionKey(''); setUnlocked(false); setData(EMPTY); setSaveError('') }}>Lock this budget</button><div className="privacy-line"><CheckCircle2 size={16}/> Local records encrypted at rest on this device</div><div className="privacy-line pending"><Clock3 size={16}/> Encrypted sync and device pairing — upcoming</div><div className="privacy-line pending"><Clock3 size={16}/> Scheduled push notifications — upcoming</div></section></div>}
+        {tab === 'Settings' && <div className="settings-layout"><section className="settings-card"><div className="settings-title"><div><h2>Household settings</h2><p>Personalise this device's local workspace.</p></div><Settings2 size={20}/></div><label className="field-label">Your name on this device<select value={data.member} onChange={e => updateData(p=>({...p,member:e.target.value}))}><option>Juan</option><option>Tracey</option></select></label><label className="field-label">Opening balance for {new Date(month + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })}<input type="number" step="0.01" value={data.monthlyBalances?.[month] ?? openingBalance} placeholder="0.00" onChange={e=>updateData(p=>({...p,monthlyBalances:{...(p.monthlyBalances ?? {}),[month]:Number(e.target.value)}}))}/><small>Set the cash available at the start of this month. If left unchanged, the app carries forward the previous month's actual closing balance.</small></label><div className="category-heading"><div><strong>Transaction categories</strong><span>Customise the categories available when adding entries.</span></div></div><div className="category-chips">{data.categories.map(c=><span key={c}>{c}</span>)}</div><div className="category-heading"><div><strong>Monthly category limits</strong><span>Set a spending ceiling for categories where you want an alert.</span></div></div><div className="budget-settings">{data.categories.map(category=><label className="field-label budget-field" key={category}>{category}<input aria-label={category + ' monthly limit'} type="number" min="0" step="0.01" placeholder="No limit" value={data.categoryBudgets?.[category] ?? ''} onChange={e=>updateData(p=>({...p,categoryBudgets:{...(p.categoryBudgets ?? {}),[category]:e.target.value===''?0:Number(e.target.value)}}))}/></label>)}</div><div className="inline-add"><input value={newCategory} onChange={e=>setNewCategory(e.target.value)} placeholder="New category"/><button className="secondary-button" onClick={addCustomCategory}><Plus size={15}/> Add</button></div></section><section className="settings-card privacy-card"><div className="privacy-symbol"><Activity size={20}/></div><h3>Local-first preview</h3><p>This version saves data in this browser on this phone. It does not yet share data with Tracey's device or encrypt records for cloud sync.</p><div className="privacy-line"><CheckCircle2 size={16}/> No paid database</div><div className="privacy-line"><CheckCircle2 size={16}/> Offline data storage</div><div className="category-heading"><div><strong>Encrypted backup</strong><span>Export a protected copy or restore one from another device.</span></div></div><div className="inline-add"><button className="secondary-button" disabled={backupBusy} onClick={exportBackup}>{backupBusy ? 'Working…' : 'Export backup'}</button><label className="secondary-button">Restore backup<input type="file" accept="application/json,.json" disabled={backupBusy} onChange={e => { void importBackup(e.target.files?.[0]); e.currentTarget.value = '' }} style={{ display: 'none' }}/></label></div>{backupMessage && <p className="privacy-line">{backupMessage}</p>}<small>Backups contain encrypted records and a passphrase-protected key. Keep the passphrase safe; without it, the backup cannot be restored.</small><button className="secondary-button" onClick={() => { setEncryptionKey(''); setUnlocked(false); setData(EMPTY); setSaveError('') }}>Lock this budget</button><div className="privacy-line"><CheckCircle2 size={16}/> Local records encrypted at rest on this device</div><div className="privacy-line pending"><Clock3 size={16}/> Encrypted sync and device pairing — upcoming</div><div className="privacy-line pending"><Clock3 size={16}/> Scheduled push notifications — upcoming</div></section></div>}
       </main>
 
       {showForm && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) resetForm() }}><section className="modal"><div className="modal-header"><div><span className="eyebrow">HOUSEHOLD TRANSACTION</span><h2>{showForm === 'request' ? 'Create a request' : editingEntryId ? 'Edit transaction' : 'Add ' + showForm}</h2></div><button className="icon-button" onClick={resetForm}><X size={20}/></button></div>

@@ -50,3 +50,8 @@ The GitHub Actions workflow builds the PWA and deploys it to GitHub Pages. Enabl
 - Clear distinction between actual available funds and projected month-end funds.
 - Every financial entry records who created it.
 - Never claim that a payment was completed merely because it was checked on another device.
+
+
+## Encrypted backups
+
+The Settings screen can export a JSON backup containing the encrypted household snapshot and its passphrase-protected encryption key. Restore verifies the passphrase, authenticates/decrypts the snapshot, and validates the budget structure before replacing local records in one IndexedDB transaction. A failed validation or authentication does not intentionally replace the existing budget. Store exported files separately from the phone and keep the passphrase safe; losing both the device and passphrase means the backup cannot be decrypted. Backups are encrypted, but this implementation has not yet received an independent security review.

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'peo-household-budget-v1';
+const CACHE_NAME = 'peo-household-budget-v2';
 const APP_BASE = '/PeoHouseholdBudget/';
 const APP_SHELL = [APP_BASE, APP_BASE + 'index.html', APP_BASE + 'manifest.webmanifest', APP_BASE + 'peo-mark.svg'];
 

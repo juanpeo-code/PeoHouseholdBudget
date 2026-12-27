@@ -1,0 +1,52 @@
+import 'fake-indexeddb/auto'
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createDeviceCredential, createHouseholdAdminCredential } from '../src/deviceCredential'
+import { protectDeviceCredential } from '../src/keyVault'
+import { clearSyncSettings, loadSyncSettings, saveSyncSettings, unlockSyncCredentials } from '../src/syncSettings'
+
+const PASS = 'Sync settings test passphrase 2026'
+const id = () => crypto.randomUUID()
+
+async function reset(): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    const request = indexedDB.deleteDatabase('PeoHouseholdBudget')
+    request.onsuccess = () => resolve()
+    request.onerror = () => reject(request.error)
+  })
+}
+
+test('stores only protected sync credentials and unlocks them with the vault passphrase', async () => {
+  await reset()
+  const deviceCredential = createDeviceCredential()
+  const adminCredential = createHouseholdAdminCredential()
+  const settings = {
+    version: 1 as const,
+    baseUrl: 'https://budget-sync.example.workers.dev',
+    householdId: id(),
+    deviceId: id(),
+    protectedDeviceCredential: await protectDeviceCredential(deviceCredential, PASS),
+    protectedAdminCredential: await protectDeviceCredential(adminCredential, PASS)
+  }
+  await saveSyncSettings(settings)
+  const loaded = await loadSyncSettings()
+  assert.ok(loaded)
+  assert.ok(!JSON.stringify(loaded).includes(deviceCredential))
+  assert.ok(!JSON.stringify(loaded).includes(adminCredential))
+  assert.deepEqual(await unlockSyncCredentials(loaded, PASS), { deviceCredential, adminCredential })
+  await assert.rejects(() => unlockSyncCredentials(loaded, 'Incorrect sync passphrase'))
+})
+
+test('rejects insecure sync URLs and supports clearing saved sync settings', async () => {
+  await reset()
+  const settings = {
+    version: 1 as const,
+    baseUrl: 'http://untrusted.example',
+    householdId: id(),
+    deviceId: id(),
+    protectedDeviceCredential: await protectDeviceCredential(createDeviceCredential(), PASS)
+  }
+  await assert.rejects(() => saveSyncSettings(settings))
+  assert.equal(await loadSyncSettings(), null)
+  await clearSyncSettings()
+})

@@ -9,4 +9,4 @@ database_id = "REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID"
 migrations_dir = "migrations"
 
 [vars]
-CORS_ORIGIN = "https://juanpeo-code.github.io"
+CORS_ORIGIN = "https://juanpeo-code.github.io,http://localhost:5173"

@@ -1,4 +1,4 @@
-import { unlockDeviceCredential, type ProtectedHouseholdKey } from './keyVault'
+import { unlockDeviceCredential, unlockHouseholdKey, type ProtectedHouseholdKey } from './keyVault'
 import { withLocalWriteLock } from './localStorage'
 
 const DB_NAME = 'PeoHouseholdBudget'
@@ -92,13 +92,14 @@ export async function loadSyncSettings(): Promise<StoredSyncSettings | null> {
 export async function unlockSyncCredentials(
   settings: StoredSyncSettings,
   passphrase: string
-): Promise<{ deviceCredential: string; adminCredential?: string }> {
+): Promise<{ deviceCredential: string; adminCredential?: string; householdKey: string }> {
   if (!validateSyncSettings(settings)) throw new Error('Sync settings are invalid.')
   const deviceCredential = await unlockDeviceCredential(settings.protectedDeviceCredential, passphrase)
   const adminCredential = settings.protectedAdminCredential
     ? await unlockDeviceCredential(settings.protectedAdminCredential, passphrase)
     : undefined
-  return { deviceCredential, adminCredential }
+  const householdKey = await unlockHouseholdKey(settings.protectedHouseholdKey, passphrase)
+  return { deviceCredential, adminCredential, householdKey }
 }
 
 export async function clearSyncSettings(): Promise<void> {

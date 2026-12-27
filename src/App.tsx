@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { getMonthOpeningBalance } from './finance'
 import GoalsDebt from './GoalsDebt'
 import type { DebtAccount, SavingsGoal } from './goalsDebt'
+import { generateRecurringEntries } from './recurring'
+import type { RecurringRule } from './recurring'
 import {
   Activity, ArrowDownLeft, ArrowUpRight, Bell, CalendarDays, Check, CheckCircle2,
   ChevronDown, Clock3, CreditCard, House, ListChecks, Plus,
@@ -19,6 +21,8 @@ type Entry = {
   paid: boolean
   recurring: boolean
   createdBy: string
+  recurringRuleId?: string
+  recurrenceMonth?: string
 }
 type HouseholdRequest = {
   id: string
@@ -39,11 +43,12 @@ type AppData = {
   categories: string[]
   savingsGoals?: SavingsGoal[]
   debts?: DebtAccount[]
+  recurringRules?: RecurringRule[]
 }
 const DB_NAME = 'PeoHouseholdBudget'
 const STORE = 'app'
 const DEFAULT_CATEGORIES = ['Groceries', 'Utilities', 'Transport', 'Medical', 'School & children', 'Home', 'Subscriptions', 'Savings', 'Debt', 'Personal', 'Other']
-const EMPTY: AppData = { entries: [], requests: [], startingBalance: 0, member: 'Juan', categories: DEFAULT_CATEGORIES, savingsGoals: [], debts: [] }
+const EMPTY: AppData = { entries: [], requests: [], startingBalance: 0, member: 'Juan', categories: DEFAULT_CATEGORIES, savingsGoals: [], debts: [], recurringRules: [] }
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -96,6 +101,11 @@ export default function App() {
   useEffect(() => {
     if (ready) saveData(data).catch(() => setSaveError('Changes could not be saved locally.'))
   }, [data, ready])
+  useEffect(() => {
+    if (!ready) return
+    const generated = generateRecurringEntries(data.recurringRules ?? [], data.entries, month)
+    if (generated.length) setData(prev => ({ ...prev, entries: [...prev.entries, ...generated] }))
+  }, [ready, month, data.recurringRules, data.entries])
 
   const entries = useMemo(() => data.entries.filter(item => item.date.startsWith(month)), [data.entries, month])
   const income = entries.filter(x => x.type === 'income')
@@ -131,12 +141,22 @@ export default function App() {
   }
   function addEntry() {
     if (!showForm || showForm === 'request' || !formTitle.trim() || Number(formAmount) <= 0) return
+    const rule: RecurringRule | null = formRecurring && (showForm === 'income' || showForm === 'payment') ? {
+      id: newId(), type: showForm, title: formTitle.trim(), amount: Number(formAmount),
+      category: formCategory, startDate: formDate, dayOfMonth: Number(formDate.slice(-2)),
+      active: true, createdBy: data.member
+    } : null
     const item: Entry = {
       id: newId(), type: showForm, title: formTitle.trim(), amount: Number(formAmount),
-      category: formCategory, date: formDate, paid: showForm === 'expense' ? true : false,
-      recurring: formRecurring, createdBy: data.member
+      category: formCategory, date: formDate, paid: false,
+      recurring: !!rule, createdBy: data.member,
+      ...(rule ? { recurringRuleId: rule.id, recurrenceMonth: formDate.slice(0, 7) } : {})
     }
-    setData(prev => ({ ...prev, entries: [item, ...prev.entries] }))
+    setData(prev => ({
+      ...prev,
+      entries: [item, ...prev.entries],
+      recurringRules: rule ? [...(prev.recurringRules ?? []), rule] : (prev.recurringRules ?? [])
+    }))
     resetForm()
   }
   function addRequest() {
@@ -147,6 +167,9 @@ export default function App() {
     }
     setData(prev => ({ ...prev, requests: [item, ...prev.requests] }))
     resetForm()
+  }
+  function stopRecurringRule(id: string) {
+    setData(prev => ({ ...prev, recurringRules: (prev.recurringRules ?? []).map(rule => rule.id === id ? { ...rule, active: false } : rule) }))
   }
   function togglePaid(id: string) {
     setData(prev => ({ ...prev, entries: prev.entries.map(x => x.id === id ? { ...x, paid: !x.paid } : x) }))
@@ -200,7 +223,7 @@ export default function App() {
             <div className="activity-row"><div className="activity-symbol expense-icon"><CreditCard size={18}/></div><div className="activity-info"><strong>Everyday spending</strong><span>{expenses.length} recorded expenses</span></div><strong>-{money(expenses.reduce((s,x)=>s+x.amount,0))}</strong></div>
             {entries.length === 0 && <div className="empty-state"><div className="empty-icon"><Activity size={22}/></div><strong>Your month starts here</strong><span>Add your income and expected payments to see your household position.</span><button className="secondary-button" onClick={() => setTab('Transactions')}>Add your first transaction</button></div>}
           </div>
-          {pendingRequests.length > 0 && <><div className="section-heading"><div><h2>Household requests</h2><p>Things to remember for each other</p></div><button className="text-button" onClick={() => setTab('Requests')}>See all <ArrowUpRight size={15}/></button></div><div className="request-preview">{pendingRequests.slice(0,3).map(r => <div className="request-line" key={r.id}><div className="request-check"><Clock3 size={17}/></div><div><strong>{r.title}</strong><span>For {r.assignedTo} · {new Date(r.reminderAt).toLocaleString('en-ZA')}</span></div><span className="pending-tag">Pending</span></div>)}</div></>}
+          {pendingRequests.length > 0 && <><div className="section-heading"><div><h2>Household requests</h2><p>Things to remember for each other</p></div><button className="text-button" onClick={() => setTab('Requests')}>See all <ArrowUpRight size={15}/></button></div><div className="request-preview">{pendingRequests.slice(0,3).map(r => <div className="request-line" key={r.id}><div className="request-check"><Clock3 size={17}/></div><div><strong>{r.title}</strong><span>For {r.assignedTo} · {new Date(r.reminderAt).toLocaleString('en-ZA')}</span></div><span className="pending-tag">Pending</span></div>)}<div className="section-heading"><div><h2>Recurring monthly</h2><p>Active rules automatically add an expected entry when you view a later month.</p></div></div><div className="transaction-list">{(data.recurringRules ?? []).filter(rule => rule.active).length ? (data.recurringRules ?? []).filter(rule => rule.active).map(rule => <div className="transaction-row" key={rule.id}><div className="transaction-icon payment"><Repeat2 size={18}/></div><div className="transaction-details"><strong>{rule.title}</strong><span>{rule.type === 'income' ? 'Income' : 'Payment'} · {money(rule.amount)} · Day {rule.dayOfMonth} monthly · Started {rule.startDate}</span></div><button className="secondary-button" onClick={() => stopRecurringRule(rule.id)}>Stop</button></div>) : <div className="empty-state"><strong>No active recurring rules</strong><span>Choose “Recurring monthly” when adding an income or payment to automate future entries.</span></div>}</div></div></>}
         </>}
 
         {tab === 'Transactions' && <><div className="page-intro"><p className="muted">Track every rand coming into and leaving your household.</p><div className="action-group"><button className="secondary-button" onClick={() => setShowForm('income')}><Plus size={16}/> Income</button><button className="secondary-button" onClick={() => setShowForm('payment')}><Plus size={16}/> Payment</button><button className="primary-button" onClick={() => setShowForm('expense')}><Plus size={16}/> Expense</button></div></div><div className="filter-row"><label className="month-picker"><CalendarDays size={16}/><input type="month" value={month} onChange={e => setMonth(e.target.value)}/></label><span className="muted small">{entries.length} transactions</span></div><div className="transaction-list">{entries.length ? entries.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(item => <div className="transaction-row" key={item.id}><div className={'transaction-icon ' + item.type}>{item.type === 'income' ? <ArrowDownLeft size={18}/> : item.type === 'payment' ? <Receipt size={18}/> : <CreditCard size={18}/>}</div><div className="transaction-details"><strong>{item.title}</strong><span>{item.category} · {new Date(item.date + 'T12:00:00').toLocaleDateString('en-ZA')} · Added by {item.createdBy}{item.recurring ? ' · Recurring' : ''}</span></div><div className="transaction-end"><strong className={item.type === 'income' ? 'amount-positive' : ''}>{item.type === 'income' ? '+' : '−'}{money(item.amount)}</strong>{item.type !== 'expense' && <button className={item.paid ? 'paid-toggle checked' : 'paid-toggle'} onClick={() => togglePaid(item.id)}>{item.paid ? <><Check size={13}/> {item.type === 'income' ? 'Received' : 'Paid'}</> : 'Mark ' + (item.type === 'income' ? 'received' : 'paid')}</button>}</div></div>) : <div className="empty-state"><div className="empty-icon"><Receipt size={22}/></div><strong>No transactions this month</strong><span>Start with your monthly salary, then add bills and everyday expenses.</span></div>}</div></>}

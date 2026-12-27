@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { inspectLocalVault, protectLocalData, unlockLocalData, saveEncryptedLocalData } from '../src/localStorage'
+import { changeLocalPassphrase, inspectLocalVault, protectLocalData, unlockLocalData, saveEncryptedLocalData } from '../src/localStorage'
 
 const DB_NAME = 'PeoHouseholdBudget'
 const STORE = 'app'
@@ -104,4 +104,13 @@ test('serialises encrypted saves and advances revisions without losing the lates
   const envelope = (stored.state as { envelope: { revision: number; parentRevision: number } }).envelope
   assert.equal(envelope.revision, 3)
   assert.equal(envelope.parentRevision, 2)
+})
+
+test('changes the local passphrase while preserving encrypted budget data', async () => {
+  await resetDatabase()
+  const original = { entries: [{ id: 'rent', title: 'Rent', amount: 8500 }], requests: [], categories: ['Home'], member: 'Juan' }
+  await protectLocalData(PASSPHRASE, original)
+  await changeLocalPassphrase(PASSPHRASE, 'A replacement household passphrase 2027')
+  await assert.rejects(() => unlockLocalData(PASSPHRASE))
+  assert.deepEqual((await unlockLocalData('A replacement household passphrase 2027')).data, original)
 })

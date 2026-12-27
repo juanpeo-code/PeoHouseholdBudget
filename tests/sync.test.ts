@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mergeSyncRecords, validateSyncEnvelope } from '../src/sync'
 import { createHouseholdKey, decryptSnapshot, deriveSyncAuthToken, encryptSnapshot } from '../src/encryption'
+import { createProtectedHouseholdKey, unlockHouseholdKey } from '../src/keyVault'
 
 test('merges records from both devices by stable ID and latest update', () => {
   const result = mergeSyncRecords(
@@ -60,4 +61,15 @@ test('derives a separate stable sync credential for each household', async () =>
   assert.equal(token, await deriveSyncAuthToken(key, 'home-1'))
   assert.notEqual(token, key)
   assert.notEqual(token, await deriveSyncAuthToken(key, 'home-2'))
+})
+
+test('protects the household key at rest and unlocks it with the correct passphrase', async () => {
+  const created = await createProtectedHouseholdKey('A long household passphrase 2026')
+  assert.notEqual(created.protectedKey.ciphertext, created.householdKey)
+  assert.equal(await unlockHouseholdKey(created.protectedKey, 'A long household passphrase 2026'), created.householdKey)
+  await assert.rejects(() => unlockHouseholdKey(created.protectedKey, 'incorrect passphrase'))
+})
+
+test('requires a strong local key-vault passphrase', async () => {
+  await assert.rejects(() => createProtectedHouseholdKey('short'))
 })

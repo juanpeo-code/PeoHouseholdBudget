@@ -84,3 +84,38 @@ export async function unlockHouseholdKey(protectedKey: ProtectedHouseholdKey, pa
   if (bytes.length !== 32) throw new Error('Invalid household encryption key.')
   return encode(bytes)
 }
+
+
+const DEVICE_CREDENTIAL_CONTEXT = CONTEXT + ' device credential'
+
+/** Encrypt a device bearer credential before persisting it on this device. */
+export async function protectDeviceCredential(credential: string, passphrase: string): Promise<ProtectedHouseholdKey> {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(credential)) throw new Error('Device credential is invalid.')
+  if (passphrase.length < 12) throw new Error('Use a passphrase of at least 12 characters.')
+  const salt = crypto.getRandomValues(new Uint8Array(16))
+  const iv = crypto.getRandomValues(new Uint8Array(12))
+  const wrappingKey = await deriveWrappingKey(passphrase, salt, ITERATIONS)
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv: buffer(iv), additionalData: encoder.encode(DEVICE_CREDENTIAL_CONTEXT), tagLength: 128 },
+    wrappingKey,
+    buffer(encoder.encode(credential))
+  )
+  return { version: 1, kdf: 'PBKDF2-SHA-256', iterations: ITERATIONS, salt: encode(salt), iv: encode(iv), ciphertext: encode(new Uint8Array(ciphertext)) }
+}
+
+/** Unlock a protected device credential; the plaintext should remain memory-only. */
+export async function unlockDeviceCredential(protectedCredential: ProtectedHouseholdKey, passphrase: string): Promise<string> {
+  if (protectedCredential.version !== 1 || protectedCredential.kdf !== 'PBKDF2-SHA-256'
+    || !Number.isSafeInteger(protectedCredential.iterations) || protectedCredential.iterations < 100_000 || protectedCredential.iterations > 1_000_000) {
+    throw new Error('Unsupported or invalid protected credential format.')
+  }
+  const wrappingKey = await deriveWrappingKey(passphrase, decode(protectedCredential.salt), protectedCredential.iterations)
+  const plaintext = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: buffer(decode(protectedCredential.iv)), additionalData: encoder.encode(DEVICE_CREDENTIAL_CONTEXT), tagLength: 128 },
+    wrappingKey,
+    buffer(decode(protectedCredential.ciphertext))
+  )
+  const credential = new TextDecoder().decode(plaintext)
+  if (!/^[A-Za-z0-9_-]{43}$/.test(credential)) throw new Error('Invalid protected device credential.')
+  return credential
+}

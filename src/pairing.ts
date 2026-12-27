@@ -27,10 +27,6 @@ export async function createPairingInvite(input: {
   const expiresAt = now + 24 * 60 * 60 * 1000
   const deviceTokenHash = await hashDeviceCredential(deviceCredential)
 
-  await createRemoteInvite(input.baseUrl, input.householdId, input.masterToken, {
-    inviteId, deviceId, deviceTokenHash, expiresAt
-  })
-
   const url = createHouseholdInvite({
     householdId: input.householdId,
     householdKey: input.householdKey,
@@ -39,6 +35,10 @@ export async function createPairingInvite(input: {
     deviceId,
     deviceCredential
   }, input.appUrl, now)
+
+  await createRemoteInvite(input.baseUrl, input.householdId, input.masterToken, {
+    inviteId, deviceId, deviceTokenHash, expiresAt
+  })
 
   return { url, inviteId, deviceId, expiresAt }
 }

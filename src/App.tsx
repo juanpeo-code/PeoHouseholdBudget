@@ -259,19 +259,12 @@ export default function App() {
       const credentials = await unlockSyncCredentials(syncSettings, secret)
       if (!credentials.adminCredential) throw new Error('This device does not have administrator permissions.')
       await revokeRemoteDevice(syncSettings.baseUrl, syncSettings.householdId, credentials.adminCredential, deviceId)
-      await refreshDevicesAfterRevocation()
+      setRemoteDevices(await listRemoteDevices(syncSettings.baseUrl, syncSettings.householdId, credentials.adminCredential))
       setSyncMessage('Device access revoked.')
     } catch (error) { setSyncMessage(error instanceof Error ? error.message : 'Could not revoke device.') }
     finally { setSyncBusy(false) }
   }
 
-  async function refreshDevicesAfterRevocation() {
-    if (!syncSettings) return
-    const secret = window.prompt('Confirm administrator passphrase to refresh the device list:')
-    if (!secret) return
-    const credentials = await unlockSyncCredentials(syncSettings, secret)
-    if (credentials.adminCredential) setRemoteDevices(await listRemoteDevices(syncSettings.baseUrl, syncSettings.householdId, credentials.adminCredential))
-  }
 
   async function exportBackup() {
     if (!encryptionKey || backupBusy) return

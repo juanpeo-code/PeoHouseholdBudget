@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createDeviceCredential, createHouseholdAdminCredential } from '../src/deviceCredential'
 import { changeLocalPassphrase, protectLocalData } from '../src/localStorage'
-import { protectDeviceCredential } from '../src/keyVault'
+import { protectDeviceCredential, protectHouseholdKey } from '../src/keyVault'
+import { createHouseholdKey } from '../src/encryption'
 import { clearSyncSettings, loadSyncSettings, saveSyncSettings, unlockSyncCredentials } from '../src/syncSettings'
 
 const PASS = 'Sync settings test passphrase 2026'
@@ -27,6 +28,7 @@ test('stores only protected sync credentials and unlocks them with the vault pas
     householdId: id(),
     deviceId: id(),
     protectedDeviceCredential: await protectDeviceCredential(deviceCredential, PASS),
+    protectedHouseholdKey: await protectHouseholdKey(await createHouseholdKey(), PASS),
     protectedAdminCredential: await protectDeviceCredential(adminCredential, PASS)
   }
   await saveSyncSettings(settings)
@@ -34,7 +36,7 @@ test('stores only protected sync credentials and unlocks them with the vault pas
   assert.ok(loaded)
   assert.ok(!JSON.stringify(loaded).includes(deviceCredential))
   assert.ok(!JSON.stringify(loaded).includes(adminCredential))
-  assert.deepEqual(await unlockSyncCredentials(loaded, PASS), { deviceCredential, adminCredential })
+  assert.deepEqual(await unlockSyncCredentials(loaded, PASS), { deviceCredential, adminCredential, householdKey: await import('../src/keyVault').then(async m => m.unlockHouseholdKey(settings.protectedHouseholdKey, 'Rotated sync settings passphrase 2027')) })
   await assert.rejects(() => unlockSyncCredentials(loaded, 'Incorrect sync passphrase'))
 })
 
@@ -45,7 +47,8 @@ test('rejects insecure sync URLs and supports clearing saved sync settings', asy
     baseUrl: 'http://untrusted.example',
     householdId: id(),
     deviceId: id(),
-    protectedDeviceCredential: await protectDeviceCredential(createDeviceCredential(), PASS)
+    protectedDeviceCredential: await protectDeviceCredential(createDeviceCredential(), PASS),
+    protectedHouseholdKey: await protectHouseholdKey(await createHouseholdKey(), PASS)
   }
   await assert.rejects(() => saveSyncSettings(settings))
   assert.equal(await loadSyncSettings(), null)
@@ -63,6 +66,7 @@ test('rotates protected device and administrator credentials with the local pass
     householdId: id(),
     deviceId: id(),
     protectedDeviceCredential: await protectDeviceCredential(deviceCredential, PASS),
+    protectedHouseholdKey: await protectHouseholdKey(await createHouseholdKey(), PASS),
     protectedAdminCredential: await protectDeviceCredential(adminCredential, PASS)
   }
   await saveSyncSettings(settings)

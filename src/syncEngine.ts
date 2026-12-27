@@ -1,13 +1,15 @@
 import { decryptSnapshot, encryptSnapshot } from './encryption'
 import { mergeHouseholdData, toSharedHouseholdSnapshot, type SharedHouseholdSnapshot, type SyncableData } from './syncModel'
-import { fetchRemoteSnapshot, pushRemoteSnapshot, registerRemoteHousehold, SyncApiError } from './syncClient'
+import { fetchRemoteSnapshot, pushRemoteSnapshot, registerRemoteDevice, registerRemoteHousehold, SyncApiError } from './syncClient'
 import type { SyncConflict } from './sync'
 
 export type SyncConfiguration = {
   baseUrl: string
   householdId: string
   deviceId: string
-  authToken: string
+  deviceCredential: string
+  /** Administrator-only secret, required only when creating a new remote household. */
+  adminToken?: string
   householdKey: string
   /** True only on the device creating the household for the first time. */
   createIfMissing?: boolean
@@ -36,7 +38,7 @@ export async function syncHousehold<T extends SyncableData>(
   config: SyncConfiguration,
   now = () => new Date().toISOString()
 ): Promise<SyncOutcome<T>> {
-  if (!config.baseUrl || !config.householdId || !config.deviceId || !config.authToken || !config.householdKey) {
+  if (!config.baseUrl || !config.householdId || !config.deviceId || !config.deviceCredential || !config.householdKey || (config.createIfMissing && !config.adminToken)) {
     throw new Error('Sync configuration is incomplete.')
   }
 
@@ -47,14 +49,19 @@ export async function syncHousehold<T extends SyncableData>(
   // The creator registers before the first GET; later devices only join an existing ID.
   if (config.createIfMissing) {
     try {
-      await registerRemoteHousehold(config.baseUrl, config.householdId, config.authToken)
+      await registerRemoteHousehold(config.baseUrl, config.householdId, config.adminToken!)
+    } catch (error) {
+      if (!(error instanceof SyncApiError) || error.status !== 409) throw error
+    }
+    try {
+      await registerRemoteDevice(config.baseUrl, config.householdId, config.adminToken!, config.deviceId, config.deviceCredential)
     } catch (error) {
       if (!(error instanceof SyncApiError) || error.status !== 409) throw error
     }
   }
 
   for (let attempt = 0; attempt < 4; attempt++) {
-    const remote = await fetchRemoteSnapshot(config.baseUrl, config.householdId, config.authToken)
+    const remote = await fetchRemoteSnapshot(config.baseUrl, config.householdId, config.deviceCredential)
     if (!remote.envelope && remote.revision === 0 && !config.createIfMissing) {
       throw new Error('This household has not published its first encrypted snapshot yet.')
     }
@@ -85,7 +92,7 @@ export async function syncHousehold<T extends SyncableData>(
     )
 
     try {
-      const result = await pushRemoteSnapshot(config.baseUrl, config.householdId, config.authToken, envelope)
+      const result = await pushRemoteSnapshot(config.baseUrl, config.householdId, config.deviceCredential, envelope)
       uploaded = true
       return { data, revision: result.revision, uploaded, conflicts }
     } catch (error) {

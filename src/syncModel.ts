@@ -1,4 +1,4 @@
-import type { SyncRecord } from './sync'
+import { mergeSyncRecords, type SyncRecord, type SyncConflict } from './sync'
 
 type Identified = { id: string }
 type SyncableData = {
@@ -49,13 +49,13 @@ export function stampChangedEntities<T extends SyncableData>(
     for (const item of after) {
       const old = beforeById.get(item.id)
       if (!old || stable(old) !== stable(item)) {
-        records[recordKey(collection, item.id)] = { id: item.id, updatedAt, updatedBy: actor, value: item }
+        records[recordKey(collection, item.id)] = { id: recordKey(collection, item.id), updatedAt, updatedBy: actor, value: item }
       }
     }
     for (const item of before) {
       if (!afterById.has(item.id)) {
         records[recordKey(collection, item.id)] = {
-          id: item.id, updatedAt, updatedBy: actor, deletedAt: updatedAt, value: item
+          id: recordKey(collection, item.id), updatedAt, updatedBy: actor, deletedAt: updatedAt, value: item
         }
       }
     }
@@ -65,12 +65,12 @@ export function stampChangedEntities<T extends SyncableData>(
   const afterCategories = new Set(next.categories)
   for (const category of afterCategories) {
     if (!beforeCategories.has(category)) {
-      records[recordKey('categories', category)] = { id: category, updatedAt, updatedBy: actor, value: category }
+      records[recordKey('categories', category)] = { id: recordKey('categories', category), updatedAt, updatedBy: actor, value: category }
     }
   }
   for (const category of beforeCategories) {
     if (!afterCategories.has(category)) {
-      records[recordKey('categories', category)] = { id: category, updatedAt, updatedBy: actor, deletedAt: updatedAt, value: category }
+      records[recordKey('categories', category)] = { id: recordKey('categories', category), updatedAt, updatedBy: actor, deletedAt: updatedAt, value: category }
     }
   }
 
@@ -112,4 +112,22 @@ export function toSharedHouseholdSnapshot<T extends SyncableData>(data: T): Shar
 /** Restore shared data without overwriting the receiving device's selected member. */
 export function applySharedHouseholdSnapshot<T extends SyncableData>(local: T, snapshot: SharedHouseholdSnapshot<T>): T {
   return { ...local, ...snapshot, member: local.member, syncRecords: snapshot.syncRecords } as T
+}
+
+
+export type SyncRecordMerge = {
+  records: Record<string, SyncRecord<unknown>>
+  conflicts: SyncConflict<unknown>[]
+}
+
+/** Merge namespaced entity records without collisions between collections. */
+export function mergeSyncRecordMaps(
+  local: Record<string, SyncRecord<unknown>>,
+  remote: Record<string, SyncRecord<unknown>>
+): SyncRecordMerge {
+  const merged = mergeSyncRecords(Object.values(local), Object.values(remote))
+  return {
+    records: Object.fromEntries(merged.records.map(record => [record.id, record])),
+    conflicts: merged.conflicts
+  }
 }

@@ -1,7 +1,6 @@
 import { createHouseholdKey } from './encryption'
 
 const encoder = new TextEncoder()
-const decoder = new TextDecoder()
 const ITERATIONS = 310_000
 const CONTEXT = 'PeoHouseholdBudget household key vault v1'
 

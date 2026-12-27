@@ -3,6 +3,9 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { protectLocalData, unlockLocalData } from '../src/localStorage'
 import { createEncryptedBackup, restoreEncryptedBackup } from '../src/backup'
+import { createDeviceCredential } from '../src/deviceCredential'
+import { protectDeviceCredential } from '../src/keyVault'
+import { loadSyncSettings, saveSyncSettings } from '../src/syncSettings'
 
 const DB_NAME = 'PeoHouseholdBudget'
 const PASS = 'Household backup passphrase 2026'
@@ -24,9 +27,17 @@ test('exports encrypted backup and restores its data on another local database s
   assert.ok(!backup.includes('Salary'))
   await reset()
   await protectLocalData(PASS, { entries: [{ id: 'other', title: 'Temporary', amount: 1 }], requests: [], categories: ['Other'], member: 'Tracey' })
+  await saveSyncSettings({
+    version: 1,
+    baseUrl: 'https://budget-sync.example.workers.dev',
+    householdId: crypto.randomUUID(),
+    deviceId: crypto.randomUUID(),
+    protectedDeviceCredential: await protectDeviceCredential(createDeviceCredential(), PASS)
+  })
   const restored = await restoreEncryptedBackup(backup, PASS)
   assert.deepEqual(restored, original)
   assert.deepEqual((await unlockLocalData(PASS)).data, original)
+  assert.equal(await loadSyncSettings(), null)
 })
 
 test('rejects wrong passphrase and tampered backup without changing existing data', async () => {

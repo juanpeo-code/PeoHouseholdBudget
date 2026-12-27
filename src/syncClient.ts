@@ -1,4 +1,5 @@
 import type { SyncEnvelope } from './sync'
+import { hashDeviceCredential } from './deviceCredential'
 
 export type RemoteSnapshot = {
   revision: number
@@ -41,8 +42,9 @@ export async function registerRemoteHousehold(baseUrl: string, householdId: stri
 }
 
 export async function registerRemoteDevice(baseUrl: string, householdId: string, masterToken: string, deviceId: string, deviceToken: string): Promise<{ deviceId: string; status: 'active' }> {
+  const deviceTokenHash = await hashDeviceCredential(deviceToken)
   return request(baseUrl, '/v1/households/' + encodeURIComponent(householdId) + '/devices', masterToken, {
-    method: 'POST', body: JSON.stringify({ deviceId, deviceToken })
+    method: 'POST', body: JSON.stringify({ deviceId, deviceTokenHash })
   })
 }
 

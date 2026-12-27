@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { protectLocalData, unlockLocalData } from '../src/localStorage'
 import { createEncryptedBackup, restoreEncryptedBackup } from '../src/backup'
 import { createDeviceCredential } from '../src/deviceCredential'
-import { protectDeviceCredential } from '../src/keyVault'
+import { protectDeviceCredential, protectHouseholdKey } from '../src/keyVault'
+import { createHouseholdKey } from '../src/encryption'
 import { loadSyncSettings, saveSyncSettings } from '../src/syncSettings'
 
 const DB_NAME = 'PeoHouseholdBudget'
@@ -32,7 +33,8 @@ test('exports encrypted backup and restores its data on another local database s
     baseUrl: 'https://budget-sync.example.workers.dev',
     householdId: crypto.randomUUID(),
     deviceId: crypto.randomUUID(),
-    protectedDeviceCredential: await protectDeviceCredential(createDeviceCredential(), PASS)
+    protectedDeviceCredential: await protectDeviceCredential(createDeviceCredential(), PASS),
+    protectedHouseholdKey: await protectHouseholdKey(await createHouseholdKey(), PASS)
   })
   const restored = await restoreEncryptedBackup(backup, PASS)
   assert.deepEqual(restored, original)

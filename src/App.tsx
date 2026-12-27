@@ -166,13 +166,13 @@ export default function App() {
   function deleteEntry(id: string) {
     const item = data.entries.find(entry => entry.id === id)
     if (!item || !window.confirm('Remove this transaction from your budget? This action keeps an internal record so recurring entries are not recreated.')) return
-    setData(prev => ({ ...prev, entries: prev.entries.map(entry => entry.id === id ? { ...entry, voided: true } : entry) }))
+    updateData(prev => ({ ...prev, entries: prev.entries.map(entry => entry.id === id ? { ...entry, voided: true } : entry) }))
   }
   function saveRecurringRule() {
     if (!editingRuleId || !formTitle.trim() || !Number.isFinite(Number(formAmount)) || Number(formAmount) <= 0) return
     const dayOfMonth = Number(formDate.slice(-2))
     const todayKey = today()
-    setData(prev => ({
+    updateData(prev => ({
       ...prev,
       recurringRules: (prev.recurringRules ?? []).map(rule => rule.id === editingRuleId ? { ...rule, title: formTitle.trim(), amount: Number(formAmount), category: formCategory, dayOfMonth } : rule),
       entries: prev.entries.map(entry => {
@@ -188,7 +188,7 @@ export default function App() {
   function addEntry() {
     if (!showForm || showForm === 'request' || !formTitle.trim() || !Number.isFinite(Number(formAmount)) || Number(formAmount) <= 0) return
     if (editingEntryId) {
-      setData(prev => ({ ...prev, entries: prev.entries.map(entry => entry.id === editingEntryId ? { ...entry, title: formTitle.trim(), amount: Number(formAmount), category: formCategory, date: formDate } : entry) }))
+      updateData(prev => ({ ...prev, entries: prev.entries.map(entry => entry.id === editingEntryId ? { ...entry, title: formTitle.trim(), amount: Number(formAmount), category: formCategory, date: formDate } : entry) }))
       resetForm()
       return
     }
@@ -205,7 +205,7 @@ export default function App() {
       recurring: !!rule, createdBy: data.member,
       ...(rule ? { recurringRuleId: rule.id, recurrenceMonth: formDate.slice(0, 7) } : {})
     }
-    setData(prev => ({
+    updateData(prev => ({
       ...prev,
       entries: [item, ...prev.entries],
       recurringRules: rule ? [...(prev.recurringRules ?? []), rule] : (prev.recurringRules ?? [])
@@ -218,21 +218,21 @@ export default function App() {
       id: newId(), title: formTitle.trim(), assignedTo: formAssigned, reminderAt: formReminder,
       status: 'pending', createdBy: data.member, createdAt: new Date().toISOString()
     }
-    setData(prev => ({ ...prev, requests: [item, ...prev.requests] }))
+    updateData(prev => ({ ...prev, requests: [item, ...prev.requests] }))
     resetForm()
   }
   function stopRecurringRule(id: string) {
-    setData(prev => ({ ...prev, recurringRules: (prev.recurringRules ?? []).map(rule => rule.id === id ? { ...rule, active: false } : rule) }))
+    updateData(prev => ({ ...prev, recurringRules: (prev.recurringRules ?? []).map(rule => rule.id === id ? { ...rule, active: false } : rule) }))
   }
   function togglePaid(id: string) {
-    setData(prev => ({ ...prev, entries: prev.entries.map(x => x.id === id ? { ...x, paid: !x.paid } : x) }))
+    updateData(prev => ({ ...prev, entries: prev.entries.map(x => x.id === id ? { ...x, paid: !x.paid } : x) }))
   }
   function updateRequest(id: string, status: HouseholdRequest['status']) {
-    setData(prev => ({ ...prev, requests: prev.requests.map(x => x.id === id ? { ...x, status } : x) }))
+    updateData(prev => ({ ...prev, requests: prev.requests.map(x => x.id === id ? { ...x, status } : x) }))
   }
   function addCustomCategory() {
     const name = newCategory.trim()
-    if (name && !data.categories.includes(name)) setData(prev => ({ ...prev, categories: [...prev.categories, name] }))
+    if (name && !data.categories.includes(name)) updateData(prev => ({ ...prev, categories: [...prev.categories, name] }))
     setNewCategory('')
   }
   const nav = [
@@ -287,10 +287,10 @@ export default function App() {
           goals={data.savingsGoals ?? []}
           debts={data.debts ?? []}
           member={data.member}
-          onAddGoal={goal => setData(prev => ({ ...prev, savingsGoals: [...(prev.savingsGoals ?? []), goal] }))}
-          onAddDebt={debt => setData(prev => ({ ...prev, debts: [...(prev.debts ?? []), debt] }))}
-          onUpdateGoal={(id, savedAmount) => setData(prev => ({ ...prev, savingsGoals: (prev.savingsGoals ?? []).map(goal => goal.id === id ? { ...goal, savedAmount } : goal) }))}
-          onUpdateDebt={(id, balance) => setData(prev => ({ ...prev, debts: (prev.debts ?? []).map(debt => debt.id === id ? { ...debt, balance } : debt) }))}
+          onAddGoal={goal => updateData(prev => ({ ...prev, savingsGoals: [...(prev.savingsGoals ?? []), goal] }))}
+          onAddDebt={debt => updateData(prev => ({ ...prev, debts: [...(prev.debts ?? []), debt] }))}
+          onUpdateGoal={(id, savedAmount) => updateData(prev => ({ ...prev, savingsGoals: (prev.savingsGoals ?? []).map(goal => goal.id === id ? { ...goal, savedAmount } : goal) }))}
+          onUpdateDebt={(id, balance) => updateData(prev => ({ ...prev, debts: (prev.debts ?? []).map(debt => debt.id === id ? { ...debt, balance } : debt) }))}
         />}
         {tab === 'Reports' && <><div className="section-heading"><div><h2>Monthly comparison</h2><p>{new Date(month + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })} compared with {new Date(previousMonth + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })}</p></div><label className="month-picker"><CalendarDays size={16}/><input type="month" value={month} onChange={e=>setMonth(e.target.value)}/></label></div><section className="stat-grid"><div className="stat-card"><div><span>Income this month</span><strong>{money(totalIncome)}</strong><small>Previous: {money(previousIncome)}</small></div></div><div className="stat-card"><div><span>Outgoings this month</span><strong>{money(totalOutgoings)}</strong><small>Previous: {money(previousOutgoings)}</small></div></div><div className="stat-card"><div><span>Net cashflow</span><strong>{money(totalIncome-totalOutgoings)}</strong><small>Previous: {money(previousIncome-previousOutgoings)}</small></div></div></section><div className="section-heading"><div><h2>Spending by category</h2><p>Recorded expenses for the selected month, compared with each category's limit.</p></div></div><div className="transaction-list">{categorySpending.length ? categorySpending.map(item=><div className="transaction-row" key={item.category}><div className="transaction-details"><strong>{item.category}</strong><span>{item.limit > 0 ? (item.spent/item.limit*100).toFixed(0)+'% of '+money(item.limit)+' limit' : 'No monthly limit set'}</span></div><div className="transaction-end"><strong>{money(item.spent)}</strong>{item.limit > 0 && <span className={item.spent>item.limit?'status-tag cancelled':'status-tag completed'}>{item.spent>item.limit?'Over limit':'Within limit'}</span>}</div></div>) : <div className="empty-state"><strong>No spending recorded yet</strong><span>Expenses will appear here as you add them.</span></div>}</div></>}
         {tab === 'Settings' && <div className="settings-layout"><section className="settings-card"><div className="settings-title"><div><h2>Household settings</h2><p>Personalise this device's local workspace.</p></div><Settings2 size={20}/></div><label className="field-label">Your name on this device<select value={data.member} onChange={e => setData(p=>({...p,member:e.target.value}))}><option>Juan</option><option>Tracey</option></select></label><label className="field-label">Opening balance for {new Date(month + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })}<input type="number" step="0.01" value={data.monthlyBalances?.[month] ?? openingBalance} placeholder="0.00" onChange={e=>setData(p=>({...p,monthlyBalances:{...(p.monthlyBalances ?? {}),[month]:Number(e.target.value)}}))}/><small>Set the cash available at the start of this month. If left unchanged, the app carries forward the previous month's actual closing balance.</small></label><div className="category-heading"><div><strong>Transaction categories</strong><span>Customise the categories available when adding entries.</span></div></div><div className="category-chips">{data.categories.map(c=><span key={c}>{c}</span>)}</div><div className="category-heading"><div><strong>Monthly category limits</strong><span>Set a spending ceiling for categories where you want an alert.</span></div></div><div className="budget-settings">{data.categories.map(category=><label className="field-label budget-field" key={category}>{category}<input aria-label={category + ' monthly limit'} type="number" min="0" step="0.01" placeholder="No limit" value={data.categoryBudgets?.[category] ?? ''} onChange={e=>setData(p=>({...p,categoryBudgets:{...(p.categoryBudgets ?? {}),[category]:e.target.value===''?0:Number(e.target.value)}}))}/></label>)}</div><div className="inline-add"><input value={newCategory} onChange={e=>setNewCategory(e.target.value)} placeholder="New category"/><button className="secondary-button" onClick={addCustomCategory}><Plus size={15}/> Add</button></div></section><section className="settings-card privacy-card"><div className="privacy-symbol"><Activity size={20}/></div><h3>Local-first preview</h3><p>This version saves data in this browser on this phone. It does not yet share data with Tracey's device or encrypt records for cloud sync.</p><div className="privacy-line"><CheckCircle2 size={16}/> No paid database</div><div className="privacy-line"><CheckCircle2 size={16}/> Offline data storage</div><div className="privacy-line pending"><Clock3 size={16}/> Encrypted sync and device pairing — upcoming</div><div className="privacy-line pending"><Clock3 size={16}/> Scheduled push notifications — upcoming</div></section></div>}

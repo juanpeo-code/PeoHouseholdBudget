@@ -199,7 +199,12 @@ export default {
 
       const contentLength = Number(request.headers.get('content-length') ?? 0)
       if (contentLength > 2_000_000) return json({ error: 'Snapshot exceeds 2 MB.' }, 413, origin)
-      const body = await request.json().catch(() => null) as { envelope?: unknown } | null
+      const rawBody = await request.text()
+      if (new TextEncoder().encode(rawBody).byteLength > 2_000_000) {
+        return json({ error: 'Snapshot exceeds 2 MB.' }, 413, origin)
+      }
+      let body: { envelope?: unknown } | null = null
+      try { body = JSON.parse(rawBody) as { envelope?: unknown } } catch { return json({ error: 'Invalid JSON body.' }, 400, origin) }
       if (!isEnvelope(body?.envelope) || body.envelope.householdId !== householdId) {
         return json({ error: 'Invalid encrypted snapshot.' }, 400, origin)
       }

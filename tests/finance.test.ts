@@ -40,3 +40,12 @@ test('ignores entries dated after the selected month', () => {
   ]
   assert.equal(getMonthOpeningBalance('2027-01', entries, {}, 400), 400)
 })
+
+test('excludes removed transactions from actual cashflow rollover', () => {
+  const entries = [
+    { type: 'income' as const, amount: 500, date: '2026-12-05', paid: true },
+    { type: 'payment' as const, amount: 200, date: '2026-12-10', paid: true, voided: true },
+    { type: 'expense' as const, amount: 100, date: '2026-12-12', paid: true }
+  ]
+  assert.equal(getMonthOpeningBalance('2027-01', entries, { '2026-12': 1000 }), 1400)
+})

@@ -1,7 +1,7 @@
 import { mergeSyncRecords, type SyncRecord, type SyncConflict } from './sync'
 
 type Identified = { id: string }
-type SyncableData = {
+export type SyncableData = {
   entries: Identified[]
   requests: Identified[]
   savingsGoals?: Identified[]

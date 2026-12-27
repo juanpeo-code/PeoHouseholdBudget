@@ -32,10 +32,12 @@ npx wrangler deploy
 - `POST /v1/households/:id/devices` — master-authenticated registration of a device ID and random device token. The raw token is never stored.
 - `GET /v1/households/:id/devices` — list device IDs, status and timestamps; credentials are never returned.
 - `DELETE /v1/households/:id/devices/:deviceId` — revoke one active device.
+- `POST /v1/households/:id/invites` — create a 24-hour invitation using a device ID, invite ID and SHA-256 credential verifier; the raw device credential is never sent to the Worker.
+- `POST /v1/invites/:inviteId/accept` — atomically accept an invitation once and activate its device credential. Expiry and single-use status are enforced by D1.
 - `GET /v1/households/:id` and `PUT /v1/households/:id` — fetch/publish encrypted snapshots using a device credential or, temporarily, the legacy master credential.
 
 The master credential remains an administrative recovery credential. Existing app clients still use it; the app must be updated to issue and use per-device credentials before the legacy path can be removed. Device tokens are bearer secrets and must only be stored in protected local storage.
 
-Invitation-link integration is not yet complete. A future invite flow must register a random device token, carry it only in the URL fragment, enforce expiry and one-time acceptance server-side, and never expose it to the hosting server.
+The invitation API and D1 lifecycle are implemented. The app-side pairing screen and end-to-end integration are still outstanding. The invitation payload carries the raw device credential and household encryption key only in the URL fragment; the raw device credential is hashed locally before server registration and acceptance. The Worker stores only the verifier, enforces a maximum 24-hour expiry, and consumes each invitation once.
 
 This is a sync transport foundation, not a completed production security review. Rate controls, recovery, backups and two-device testing remain outstanding.

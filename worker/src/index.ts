@@ -99,7 +99,7 @@ export default {
       return json({ ok: true, service: 'PeoHouseholdBudget sync' }, 200, origin)
     }
     const parts = url.pathname.split('/').filter(Boolean)
-    if (parts[0] !== 'v1' || parts[1] !== 'households') return json({ error: 'Not found' }, 404, origin)
+    if (parts[0] !== 'v1' || (parts[1] !== 'households' && parts[1] !== 'invites')) return json({ error: 'Not found' }, 404, origin)
 
     if (parts.length === 2 && request.method === 'POST') {
       const body = await request.json().catch(() => null) as { householdId?: unknown } | null
@@ -136,7 +136,7 @@ export default {
       return json({ inviteId: body.inviteId, deviceId: body.deviceId, expiresAt: body.expiresAt }, 201, origin)
     }
 
-    if (parts.length === 5 && parts[1] === 'invites' && parts[2] && parts[3] === 'accept' && request.method === 'POST') {
+    if (parts.length === 4 && parts[1] === 'invites' && parts[2] && parts[3] === 'accept' && request.method === 'POST') {
       const inviteId = parts[2]
       const body = await request.json().catch(() => null) as { deviceTokenHash?: unknown } | null
       if (typeof body?.deviceTokenHash !== 'string' || !/^[a-f0-9]{64}$/.test(body.deviceTokenHash)) {

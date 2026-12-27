@@ -3,6 +3,7 @@ type CashflowEntry = {
   amount: number
   date: string
   paid: boolean
+  voided?: boolean
 }
 
 function shiftMonth(month: string, offset: number): string {
@@ -38,7 +39,7 @@ export function getMonthOpeningBalance(
       ? monthlyBalances[month]
       : closingBalance
 
-    const monthEntries = entries.filter(entry => entry.date.startsWith(month))
+    const monthEntries = entries.filter(entry => !entry.voided && entry.date.startsWith(month))
     const received = monthEntries
       .filter(entry => entry.type === 'income' && entry.paid)
       .reduce((sum, entry) => sum + entry.amount, 0)

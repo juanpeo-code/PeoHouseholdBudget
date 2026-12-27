@@ -60,7 +60,8 @@ async function authorized(request: Request, householdId: string, env: Env): Prom
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const origin = request.headers.get('origin') ?? ''
-    if (origin !== env.CORS_ORIGIN) return new Response('Forbidden origin', { status: 403 })
+    const allowedOrigins = env.CORS_ORIGIN.split(',').map(value => value.trim()).filter(Boolean)
+    if (!allowedOrigins.includes(origin)) return new Response('Forbidden origin', { status: 403 })
     if (request.method === 'OPTIONS') {
       return new Response(null, {
         status: 204,
@@ -75,6 +76,7 @@ export default {
     }
 
     const url = new URL(request.url)
+    if (url.pathname === '/health' && request.method === 'GET') return json({ ok: true, service: 'PeoHouseholdBudget sync' }, 200, origin)
     const parts = url.pathname.split('/').filter(Boolean)
     if (parts[0] !== 'v1' || parts[1] !== 'households') return json({ error: 'Not found' }, 404, origin)
 

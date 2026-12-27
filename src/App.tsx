@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { getMonthOpeningBalance } from './finance'
 import {
   Activity, ArrowDownLeft, ArrowUpRight, Bell, CalendarDays, Check, CheckCircle2,
-  ChevronDown, CircleDollarSign, Clock3, CreditCard, House, ListChecks, Plus,
+  ChevronDown, Clock3, CreditCard, House, ListChecks, Plus,
   Receipt, Repeat2, Settings2, ShoppingBag, Sparkles, Target, TrendingUp, Wallet, X
 } from 'lucide-react'
 

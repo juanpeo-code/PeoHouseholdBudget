@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mergeSyncRecords, validateSyncEnvelope } from '../src/sync'
 import { createHouseholdKey, decryptSnapshot, encryptSnapshot } from '../src/encryption'
-import { createProtectedHouseholdKey, protectDeviceCredential, unlockDeviceCredential, unlockHouseholdKey } from '../src/keyVault'
+import { changeHouseholdKeyPassphrase, createProtectedHouseholdKey, protectDeviceCredential, unlockDeviceCredential, unlockHouseholdKey } from '../src/keyVault'
 import { createDeviceCredential } from '../src/deviceCredential'
 
 test('merges records from both devices by stable ID and latest update', () => {
@@ -81,4 +81,13 @@ test('protects device credentials at rest and rejects incorrect passphrases', as
   assert.notEqual(protectedCredential.ciphertext, credential)
   assert.equal(await unlockDeviceCredential(protectedCredential, 'A long household passphrase 2026'), credential)
   await assert.rejects(() => unlockDeviceCredential(protectedCredential, 'incorrect passphrase'))
+})
+
+test('changes the key-vault passphrase without changing the household encryption key', async () => {
+  const original = await createProtectedHouseholdKey('Original household passphrase 2026')
+  const replacement = await changeHouseholdKeyPassphrase(original.protectedKey, 'Original household passphrase 2026', 'Replacement household passphrase 2027')
+  assert.notEqual(replacement.ciphertext, original.protectedKey.ciphertext)
+  assert.equal(await unlockHouseholdKey(replacement, 'Replacement household passphrase 2027'), original.householdKey)
+  await assert.rejects(() => unlockHouseholdKey(replacement, 'Original household passphrase 2026'))
+  await assert.rejects(() => changeHouseholdKeyPassphrase(original.protectedKey, 'wrong current passphrase', 'Another replacement passphrase'))
 })

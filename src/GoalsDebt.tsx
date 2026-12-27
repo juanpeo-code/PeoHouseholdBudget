@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { FormEvent } from 'react'
 import { Plus, Target, CreditCard, PiggyBank, TrendingDown } from 'lucide-react'
 import type { DebtAccount, SavingsGoal } from './goalsDebt'
 import { getDebtUtilisation, getGoalProgress, getTotalDebt, getTotalSaved } from './goalsDebt'
@@ -30,7 +31,7 @@ export default function GoalsDebt({ goals, debts, member, onAddGoal, onAddDebt, 
   function closeForm() {
     setForm(null); setName(''); setAmount(''); setTarget(''); setLimit(''); setRate(''); setMinimum(''); setTargetDate('')
   }
-  function submit(e: React.FormEvent) {
+  function submit(e: FormEvent) {
     e.preventDefault()
     const value = Number(amount)
     if (!name.trim() || !Number.isFinite(value) || value < 0) return

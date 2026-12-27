@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { getMonthOpeningBalance } from './finance'
 import {
   Activity, ArrowDownLeft, ArrowUpRight, Bell, CalendarDays, Check, CheckCircle2,
   ChevronDown, CircleDollarSign, Clock3, CreditCard, House, ListChecks, Plus,
@@ -30,6 +31,7 @@ type AppData = {
   entries: Entry[]
   requests: HouseholdRequest[]
   startingBalance: number
+  monthlyBalances?: Record<string, number>
   member: string
   categories: string[]
 }
@@ -94,10 +96,11 @@ export default function App() {
   const income = entries.filter(x => x.type === 'income')
   const payments = entries.filter(x => x.type === 'payment')
   const expenses = entries.filter(x => x.type === 'expense')
-  const actual = data.startingBalance + income.filter(x => x.paid).reduce((s, x) => s + x.amount, 0)
+  const openingBalance = getMonthOpeningBalance(month, data.entries, data.monthlyBalances ?? {}, data.startingBalance)
+  const actual = openingBalance + income.filter(x => x.paid).reduce((s, x) => s + x.amount, 0)
     - payments.filter(x => x.paid).reduce((s, x) => s + x.amount, 0)
     - expenses.reduce((s, x) => s + x.amount, 0)
-  const projected = data.startingBalance + income.reduce((s, x) => s + x.amount, 0)
+  const projected = openingBalance + income.reduce((s, x) => s + x.amount, 0)
     - payments.reduce((s, x) => s + x.amount, 0)
     - expenses.reduce((s, x) => s + x.amount, 0)
   const totalIncome = income.reduce((s, x) => s + x.amount, 0)
@@ -188,7 +191,7 @@ export default function App() {
 
         {tab === 'Goals & debt' && <div className="coming-card"><div className="coming-icon"><Target size={25}/></div><h2>Build towards your next milestone</h2><p>Savings goals, debt balances, credit-card tracking and category spending limits are planned for the next feature milestone.</p><span className="coming-label"><Sparkles size={14}/> Planned feature</span></div>}
         {tab === 'Reports' && <div className="coming-card"><div className="coming-icon"><TrendingUp size={25}/></div><h2>Understand where your money goes</h2><p>Monthly comparisons, category breakdowns and spending charts are planned. Your transaction history is already being stored locally on this device.</p><span className="coming-label"><Sparkles size={14}/> Planned feature</span></div>}
-        {tab === 'Settings' && <div className="settings-layout"><section className="settings-card"><div className="settings-title"><div><h2>Household settings</h2><p>Personalise this device's local workspace.</p></div><Settings2 size={20}/></div><label className="field-label">Your name on this device<select value={data.member} onChange={e => setData(p=>({...p,member:e.target.value}))}><option>Juan</option><option>Tracey</option></select></label><label className="field-label">Starting balance for selected month<input type="number" min="0" step="0.01" value={data.startingBalance || ''} placeholder="0.00" onChange={e=>setData(p=>({...p,startingBalance:Number(e.target.value)}))}/><small>Enter the amount already available at the start of the month. This is currently a single local setting.</small></label><div className="category-heading"><div><strong>Transaction categories</strong><span>Customise the categories available when adding entries.</span></div></div><div className="category-chips">{data.categories.map(c=><span key={c}>{c}</span>)}</div><div className="inline-add"><input value={newCategory} onChange={e=>setNewCategory(e.target.value)} placeholder="New category"/><button className="secondary-button" onClick={addCustomCategory}><Plus size={15}/> Add</button></div></section><section className="settings-card privacy-card"><div className="privacy-symbol"><Activity size={20}/></div><h3>Local-first preview</h3><p>This version saves data in this browser on this phone. It does not yet share data with Tracey's device or encrypt records for cloud sync.</p><div className="privacy-line"><CheckCircle2 size={16}/> No paid database</div><div className="privacy-line"><CheckCircle2 size={16}/> Offline data storage</div><div className="privacy-line pending"><Clock3 size={16}/> Encrypted sync and device pairing — upcoming</div><div className="privacy-line pending"><Clock3 size={16}/> Scheduled push notifications — upcoming</div></section></div>}
+        {tab === 'Settings' && <div className="settings-layout"><section className="settings-card"><div className="settings-title"><div><h2>Household settings</h2><p>Personalise this device's local workspace.</p></div><Settings2 size={20}/></div><label className="field-label">Your name on this device<select value={data.member} onChange={e => setData(p=>({...p,member:e.target.value}))}><option>Juan</option><option>Tracey</option></select></label><label className="field-label">Opening balance for {new Date(month + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })}<input type="number" step="0.01" value={data.monthlyBalances?.[month] ?? openingBalance} placeholder="0.00" onChange={e=>setData(p=>({...p,monthlyBalances:{...(p.monthlyBalances ?? {}),[month]:Number(e.target.value)}}))}/><small>Set the cash available at the start of this month. If left unchanged, the app carries forward the previous month's actual closing balance.</small></label><div className="category-heading"><div><strong>Transaction categories</strong><span>Customise the categories available when adding entries.</span></div></div><div className="category-chips">{data.categories.map(c=><span key={c}>{c}</span>)}</div><div className="inline-add"><input value={newCategory} onChange={e=>setNewCategory(e.target.value)} placeholder="New category"/><button className="secondary-button" onClick={addCustomCategory}><Plus size={15}/> Add</button></div></section><section className="settings-card privacy-card"><div className="privacy-symbol"><Activity size={20}/></div><h3>Local-first preview</h3><p>This version saves data in this browser on this phone. It does not yet share data with Tracey's device or encrypt records for cloud sync.</p><div className="privacy-line"><CheckCircle2 size={16}/> No paid database</div><div className="privacy-line"><CheckCircle2 size={16}/> Offline data storage</div><div className="privacy-line pending"><Clock3 size={16}/> Encrypted sync and device pairing — upcoming</div><div className="privacy-line pending"><Clock3 size={16}/> Scheduled push notifications — upcoming</div></section></div>}
       </main>
 
       {showForm && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) resetForm() }}><section className="modal"><div className="modal-header"><div><span className="eyebrow">ADD TO YOUR HOUSEHOLD</span><h2>{showForm === 'request' ? 'Create a request' : 'Add ' + showForm}</h2></div><button className="icon-button" onClick={resetForm}><X size={20}/></button></div>

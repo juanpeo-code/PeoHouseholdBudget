@@ -5,7 +5,7 @@ import type { DebtAccount, SavingsGoal } from './goalsDebt'
 import {
   Activity, ArrowDownLeft, ArrowUpRight, Bell, CalendarDays, Check, CheckCircle2,
   ChevronDown, Clock3, CreditCard, House, ListChecks, Plus,
-  Receipt, Repeat2, Settings2, ShoppingBag, Sparkles, Target, TrendingUp, Wallet, X
+  Receipt, Repeat2, Settings2, ShoppingBag, TrendingUp, Wallet, X
 } from 'lucide-react'
 
 type EntryType = 'income' | 'payment' | 'expense'

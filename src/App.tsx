@@ -185,6 +185,8 @@ export default function App() {
       resetForm()
       return
     }
+    const duplicate = data.entries.find(entry => !entry.voided && entry.type === showForm && entry.title.trim().toLowerCase() === formTitle.trim().toLowerCase() && entry.amount === Number(formAmount) && entry.date === formDate)
+    if (duplicate && !window.confirm('A transaction with the same type, description, amount and date already exists. Add another one anyway?')) return
     const rule: RecurringRule | null = formRecurring && (showForm === 'income' || showForm === 'payment') ? {
       id: newId(), type: showForm, title: formTitle.trim(), amount: Number(formAmount),
       category: formCategory, startDate: formDate, dayOfMonth: Number(formDate.slice(-2)),

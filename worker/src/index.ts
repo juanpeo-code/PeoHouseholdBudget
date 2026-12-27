@@ -63,20 +63,20 @@ async function authorizedMaster(request: Request, householdId: string, env: Env)
   return !!row && await sha256(token) === row.token_hash
 }
 
-async function authorizedDevice(request: Request, householdId: string, env: Env): Promise<boolean> {
+async function authorizedDeviceId(request: Request, householdId: string, env: Env): Promise<string | null> {
   const token = bearer(request)
-  if (token.length < 32 || token.length > 256) return false
+  if (token.length < 32 || token.length > 256) return null
   const hash = await sha256(token)
   const row = await env.DB.prepare(
     'SELECT device_id FROM household_devices WHERE household_id = ? AND token_hash = ? AND status = ?'
   ).bind(householdId, hash, 'active').first<{ device_id: string }>()
-  return !!row
+  return row?.device_id ?? null
 }
 
 async function authorized(request: Request, householdId: string, env: Env): Promise<boolean> {
   // Transitional compatibility for the existing app integration. New paired clients
   // should use device credentials; master-token access will be removed after migration.
-  return await authorizedDevice(request, householdId, env)
+  return await authorizedDeviceId(request, householdId, env) !== null
     || await authorizedMaster(request, householdId, env)
 }
 
@@ -166,6 +166,10 @@ export default {
       const body = await request.json().catch(() => null) as { envelope?: unknown } | null
       if (!isEnvelope(body?.envelope) || body.envelope.householdId !== householdId) {
         return json({ error: 'Invalid encrypted snapshot.' }, 400, origin)
+      }
+      const authenticatedDeviceId = await authorizedDeviceId(request, householdId, env)
+      if (authenticatedDeviceId && body.envelope.deviceId !== authenticatedDeviceId) {
+        return json({ error: 'Snapshot device ID does not match the authenticated device.' }, 403, origin)
       }
       const current = await env.DB.prepare('SELECT revision FROM households WHERE household_id = ?')
         .bind(householdId).first<{ revision: number }>()

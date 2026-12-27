@@ -24,3 +24,9 @@ export async function hashDeviceCredential(credential: string): Promise<string> 
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(credential))
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
 }
+
+
+/** Generate a separate household administrator secret; never share it with invited devices. */
+export function createHouseholdAdminCredential(): string {
+  return createDeviceCredential()
+}

@@ -4,14 +4,16 @@ A private-by-design household budget PWA for two Android users.
 
 ## Current status
 
-**Milestone 1 — local-first application foundation.** This initial version provides an installable React PWA with an IndexedDB-backed household ledger. It is a local prototype: household sharing, end-to-end encrypted synchronisation, invitations and push notifications are not implemented yet. Do not enter sensitive or real financial information until the security and sync milestones are complete.
+**Local-first foundation and sync protocol groundwork.** The app provides an installable React PWA with an IndexedDB-backed household ledger. Client-side AES-256-GCM snapshot encryption, versioned sync envelopes, entity merge primitives, tombstones and conflict reporting are implemented and unit-tested. A live sync transport, household key exchange/device pairing, recovery, production threat review and push notifications are not implemented yet. Do not enter sensitive or real financial information until those pieces are complete.
 
 ## Technology
 
 - React + TypeScript + Vite
 - IndexedDB for on-device persistence
-- Web Crypto API planned for end-to-end encryption
-- Google Sheets + Apps Script considered for zero-cost encrypted sync
+- Web Crypto API for client-side AES-256-GCM encryption
+- Versioned sync envelopes with authenticated metadata
+- Entity-level merge primitives with conflict reporting and deletion tombstones
+- A zero-cost sync transport is still to be selected and validated; the sync protocol is transport-independent
 - Firebase Cloud Messaging considered for push notifications
 - GitHub Pages for static hosting
 
@@ -36,7 +38,7 @@ The GitHub Actions workflow builds the PWA and deploys it to GitHub Pages. Enabl
 
 - Never commit household records, credentials, encryption keys, service-account keys, or private configuration.
 - The current local prototype stores data in this browser's IndexedDB and does not sync it.
-- End-to-end encryption, device pairing, recovery, and conflict handling require a dedicated security review before real household use.
+- The sync encryption and merge modules are foundations, not a live sync system. Device pairing/key exchange, key recovery, transport authentication, conflict-resolution UI, and a dedicated security review are still required before real household use.
 - Push reminders will require a trusted notification scheduler; a browser-only timer is not reliable when the app is closed.
 
 ## Product principles

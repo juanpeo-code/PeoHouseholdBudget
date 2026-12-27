@@ -41,3 +41,8 @@ The administrator credential is restricted to household registration, invitation
 The invitation API and D1 lifecycle are implemented. The app Settings screen now supports household creation, one-time invitation generation and acceptance, manual encrypted sync, device listing and revocation. The Worker still needs to be deployed and tested against two real Android devices. The invitation payload carries the raw device credential and household encryption key only in the URL fragment; the raw device credential is hashed locally before server registration and acceptance. The Worker stores only the verifier, enforces a maximum 24-hour expiry, and consumes each invitation once.
 
 This is a sync transport foundation, not a completed production security review. Rate limiting/abuse controls, administrator recovery, two-device testing and independent security review remain outstanding. Snapshot uploads enforce a 2 MB limit against both the declared Content-Length and the actual request body.
+
+
+## Automated deployment
+
+The GitHub Actions workflow `.github/workflows/deploy-worker.yml` applies remote D1 migrations and deploys this Worker when files under `worker/` change. Configure the repository Actions secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` before triggering it.

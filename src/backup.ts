@@ -77,8 +77,9 @@ function validateBudgetData(value: unknown): void {
 }
 
 export async function createEncryptedBackup(householdKey: string): Promise<string> {
-  const db = await openDb()
-  try {
+  return withLocalWriteLock(async () => {
+    const db = await openDb()
+    try {
     const { state, vault } = await readRecords(db)
     if (!vault || !isRecord(state) || state.format !== 'encrypted-v1' || !isRecord(state.envelope)) {
       throw new Error('No encrypted household budget is available to back up.')
@@ -95,9 +96,10 @@ export async function createEncryptedBackup(householdKey: string): Promise<strin
       protectedKey: vault
     }
     return JSON.stringify(backup, null, 2)
-  } finally {
-    db.close()
-  }
+    } finally {
+      db.close()
+    }
+  })
 }
 
 /** Validate and decrypt before atomically replacing local records. */

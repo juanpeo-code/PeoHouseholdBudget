@@ -10,7 +10,10 @@ describe('household invitation links', () => {
     const link = createHouseholdInvite({
       householdId: 'household-123',
       householdKey,
-      issuerDeviceId: 'device-juan'
+      issuerDeviceId: 'device-juan',
+      inviteId: 'invite-123',
+      deviceId: 'device-tracey',
+      deviceCredential: 'A'.repeat(43)
     }, 'https://juanpeo-code.github.io/PeoHouseholdBudget/', now)
     const url = new URL(link)
     assert.equal(url.search, '')
@@ -19,10 +22,13 @@ describe('household invitation links', () => {
     assert.equal(invite.householdId, 'household-123')
     assert.equal(invite.householdKey, householdKey)
     assert.equal(invite.issuerDeviceId, 'device-juan')
+    assert.equal(invite.inviteId, 'invite-123')
+    assert.equal(invite.deviceId, 'device-tracey')
+    assert.equal(invite.deviceCredential, 'A'.repeat(43))
   })
 
   it('rejects expired invitations', () => {
-    const link = createHouseholdInvite({ householdId: 'h', householdKey, issuerDeviceId: 'd' }, 'https://example.com', now)
+    const link = createHouseholdInvite({ householdId: 'h', householdKey, issuerDeviceId: 'd', inviteId: 'invite-1', deviceId: 'device-2', deviceCredential: 'B'.repeat(43) }, 'https://example.com', now)
     assert.throws(() => readHouseholdInvite(new URL(link).hash, now + 24 * 60 * 60 * 1000), /expired/)
   })
 

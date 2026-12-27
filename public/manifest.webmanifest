@@ -1,0 +1,19 @@
+{
+  "name": "PeoHouseholdBudget",
+  "short_name": "PeoBudget",
+  "description": "A shared household budget",
+  "start_url": "/PeoHouseholdBudget/",
+  "scope": "/PeoHouseholdBudget/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f6f3",
+  "theme_color": "#101b19",
+  "icons": [
+    {
+      "src": "/PeoHouseholdBudget/peo-mark.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

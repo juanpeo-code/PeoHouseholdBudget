@@ -119,3 +119,14 @@ export async function unlockDeviceCredential(protectedCredential: ProtectedHouse
   if (!/^[A-Za-z0-9_-]{43}$/.test(credential)) throw new Error('Invalid protected device credential.')
   return credential
 }
+
+/** Re-wrap the existing household key with a new passphrase; budget ciphertext is unchanged. */
+export async function changeHouseholdKeyPassphrase(
+  protectedKey: ProtectedHouseholdKey,
+  currentPassphrase: string,
+  newPassphrase: string
+): Promise<ProtectedHouseholdKey> {
+  if (newPassphrase.length < 12) throw new Error('Use a passphrase of at least 12 characters.')
+  const householdKey = await unlockHouseholdKey(protectedKey, currentPassphrase)
+  return protectHouseholdKey(householdKey, newPassphrase)
+}

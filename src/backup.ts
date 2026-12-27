@@ -1,4 +1,5 @@
 import { decryptSnapshot } from './encryption'
+import { withLocalWriteLock } from './localStorage'
 import { unlockHouseholdKey } from './keyVault'
 import type { ProtectedHouseholdKey } from './keyVault'
 import type { SyncEnvelope } from './sync'
@@ -108,7 +109,7 @@ export async function restoreEncryptedBackup(contents: string, passphrase: strin
 
   const db = await openDb()
   try {
-    await new Promise<void>((resolve, reject) => {
+    await withLocalWriteLock(() => new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE, 'readwrite')
       const store = tx.objectStore(STORE)
       store.put(backup.state, STATE_KEY)
@@ -116,7 +117,7 @@ export async function restoreEncryptedBackup(contents: string, passphrase: strin
       tx.oncomplete = () => resolve()
       tx.onerror = () => reject(tx.error)
       tx.onabort = () => reject(tx.error ?? new Error('Restore was cancelled; existing local data was kept.'))
-    })
+    }))
   } finally {
     db.close()
   }

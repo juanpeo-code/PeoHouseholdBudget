@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createDeviceCredential, createHouseholdAdminCredential } from '../src/deviceCredential'
-import { changeLocalPassphrase } from '../src/localStorage'
+import { changeLocalPassphrase, protectLocalData } from '../src/localStorage'
 import { protectDeviceCredential } from '../src/keyVault'
 import { clearSyncSettings, loadSyncSettings, saveSyncSettings, unlockSyncCredentials } from '../src/syncSettings'
 
@@ -54,6 +54,7 @@ test('rejects insecure sync URLs and supports clearing saved sync settings', asy
 
 test('rotates protected device and administrator credentials with the local passphrase', async () => {
   await reset()
+  await protectLocalData(PASS, { entries: [], requests: [], categories: ['Home'], member: 'Juan' })
   const deviceCredential = createDeviceCredential()
   const adminCredential = createHouseholdAdminCredential()
   const settings = {

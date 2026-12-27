@@ -131,3 +131,52 @@ export function mergeSyncRecordMaps(
     conflicts: merged.conflicts
   }
 }
+
+/**
+ * Merge two household datasets using the per-field/entity record log as the
+ * authority. Unchanged device-local state is retained from the local copy.
+ */
+export function mergeHouseholdData<T extends SyncableData>(
+  local: T,
+  remote: SharedHouseholdSnapshot<T>
+): { data: T; conflicts: SyncConflict<unknown>[] } {
+  const merged = mergeSyncRecordMaps(local.syncRecords ?? {}, remote.syncRecords ?? {})
+  const data = { ...local, syncRecords: merged.records } as T & Record<string, unknown>
+
+  for (const collection of COLLECTIONS) {
+    const prefix = collection + ':'
+    const values = Object.values(merged.records)
+      .filter(record => record.id.startsWith(prefix) && !record.deletedAt)
+      .map(record => record.value as Identified)
+    data[collection] = values as T[typeof collection]
+  }
+
+  const categoryRecords = Object.values(merged.records).filter(record => record.id.startsWith('categories:'))
+  if (categoryRecords.length) {
+    data.categories = categoryRecords.filter(record => !record.deletedAt).map(record => String(record.value))
+  }
+
+  const startingBalance = merged.records['settings:startingBalance']
+  if (startingBalance && !startingBalance.deletedAt && typeof startingBalance.value === 'number') {
+    data.startingBalance = startingBalance.value
+  }
+
+  const monthlyBalances: Record<string, number> = { ...(local.monthlyBalances ?? {}) }
+  const categoryBudgets: Record<string, number> = { ...(local.categoryBudgets ?? {}) }
+  for (const record of Object.values(merged.records)) {
+    if (record.id.startsWith('monthlyBalances:')) {
+      const key = record.id.slice('monthlyBalances:'.length)
+      if (record.deletedAt || record.value === null) delete monthlyBalances[key]
+      else if (typeof record.value === 'number') monthlyBalances[key] = record.value
+    }
+    if (record.id.startsWith('categoryBudgets:')) {
+      const key = record.id.slice('categoryBudgets:'.length)
+      if (record.deletedAt || record.value === null) delete categoryBudgets[key]
+      else if (typeof record.value === 'number') categoryBudgets[key] = record.value
+    }
+  }
+  data.monthlyBalances = monthlyBalances
+  data.categoryBudgets = categoryBudgets
+
+  return { data, conflicts: merged.conflicts }
+}

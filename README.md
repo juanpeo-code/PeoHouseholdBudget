@@ -13,7 +13,7 @@ A private-by-design household budget PWA for two Android users.
 - Web Crypto API for client-side AES-256-GCM encryption
 - Versioned sync envelopes with authenticated metadata
 - Entity-level merge primitives with conflict reporting and deletion tombstones
-- A zero-cost sync transport is still to be selected and validated; the sync protocol is transport-independent
+- Cloudflare Workers + D1 is the selected zero-cost sync transport candidate (deployment still requires the household owner's Cloudflare account)
 - Firebase Cloud Messaging considered for push notifications
 - GitHub Pages for static hosting
 

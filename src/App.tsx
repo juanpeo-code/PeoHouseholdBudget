@@ -1,0 +1,204 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  Activity, ArrowDownLeft, ArrowUpRight, Bell, CalendarDays, Check, CheckCircle2,
+  ChevronDown, CircleDollarSign, Clock3, CreditCard, House, ListChecks, Plus,
+  Receipt, Repeat2, Settings2, ShoppingBag, Sparkles, Target, TrendingUp, Wallet, X
+} from 'lucide-react'
+
+type EntryType = 'income' | 'payment' | 'expense'
+type Entry = {
+  id: string
+  type: EntryType
+  title: string
+  amount: number
+  category: string
+  date: string
+  paid: boolean
+  recurring: boolean
+  createdBy: string
+}
+type HouseholdRequest = {
+  id: string
+  title: string
+  assignedTo: string
+  reminderAt: string
+  status: 'pending' | 'accepted' | 'completed' | 'cancelled'
+  createdBy: string
+  createdAt: string
+}
+type AppData = {
+  entries: Entry[]
+  requests: HouseholdRequest[]
+  startingBalance: number
+  member: string
+  categories: string[]
+}
+const DB_NAME = 'PeoHouseholdBudget'
+const STORE = 'app'
+const DEFAULT_CATEGORIES = ['Groceries', 'Utilities', 'Transport', 'Medical', 'School & children', 'Home', 'Subscriptions', 'Savings', 'Debt', 'Personal', 'Other']
+const EMPTY: AppData = { entries: [], requests: [], startingBalance: 0, member: 'Juan', categories: DEFAULT_CATEGORIES }
+
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, 1)
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+async function loadData(): Promise<AppData> {
+  const db = await openDb()
+  return new Promise((resolve, reject) => {
+    const request = db.transaction(STORE, 'readonly').objectStore(STORE).get('state')
+    request.onsuccess = () => resolve(request.result ?? EMPTY)
+    request.onerror = () => reject(request.error)
+  })
+}
+async function saveData(data: AppData) {
+  const db = await openDb()
+  return new Promise<void>((resolve, reject) => {
+    const request = db.transaction(STORE, 'readwrite').objectStore(STORE).put(data, 'state')
+    request.onsuccess = () => resolve()
+    request.onerror = () => reject(request.error)
+  })
+}
+const money = (value: number) => new Intl.NumberFormat('en-ZA', { style: 'currency', currency: 'ZAR', maximumFractionDigits: 0 }).format(value)
+const today = () => new Date().toISOString().slice(0, 10)
+const currentMonth = () => today().slice(0, 7)
+const newId = () => crypto.randomUUID()
+
+export default function App() {
+  const [data, setData] = useState<AppData>(EMPTY)
+  const [ready, setReady] = useState(false)
+  const [tab, setTab] = useState('Overview')
+  const [showForm, setShowForm] = useState<EntryType | 'request' | null>(null)
+  const [month, setMonth] = useState(currentMonth())
+  const [formTitle, setFormTitle] = useState('')
+  const [formAmount, setFormAmount] = useState('')
+  const [formCategory, setFormCategory] = useState(DEFAULT_CATEGORIES[0])
+  const [formDate, setFormDate] = useState(today())
+  const [formRecurring, setFormRecurring] = useState(false)
+  const [formAssigned, setFormAssigned] = useState('Juan')
+  const [formReminder, setFormReminder] = useState('')
+  const [newCategory, setNewCategory] = useState('')
+  const [saveError, setSaveError] = useState('')
+
+  useEffect(() => {
+    loadData().then(setData).catch(() => setSaveError('Could not open local storage on this device.')).finally(() => setReady(true))
+  }, [])
+  useEffect(() => {
+    if (ready) saveData(data).catch(() => setSaveError('Changes could not be saved locally.'))
+  }, [data, ready])
+
+  const entries = useMemo(() => data.entries.filter(item => item.date.startsWith(month)), [data.entries, month])
+  const income = entries.filter(x => x.type === 'income')
+  const payments = entries.filter(x => x.type === 'payment')
+  const expenses = entries.filter(x => x.type === 'expense')
+  const actual = data.startingBalance + income.filter(x => x.paid).reduce((s, x) => s + x.amount, 0)
+    - payments.filter(x => x.paid).reduce((s, x) => s + x.amount, 0)
+    - expenses.reduce((s, x) => s + x.amount, 0)
+  const projected = data.startingBalance + income.reduce((s, x) => s + x.amount, 0)
+    - payments.reduce((s, x) => s + x.amount, 0)
+    - expenses.reduce((s, x) => s + x.amount, 0)
+  const totalIncome = income.reduce((s, x) => s + x.amount, 0)
+  const totalOutgoings = [...payments, ...expenses].reduce((s, x) => s + x.amount, 0)
+  const pendingRequests = data.requests.filter(x => x.status === 'pending' || x.status === 'accepted')
+
+  function resetForm() {
+    setFormTitle(''); setFormAmount(''); setFormDate(today()); setFormRecurring(false)
+    setFormReminder(''); setFormAssigned(data.member); setShowForm(null)
+  }
+  function addEntry() {
+    if (!showForm || showForm === 'request' || !formTitle.trim() || Number(formAmount) <= 0) return
+    const item: Entry = {
+      id: newId(), type: showForm, title: formTitle.trim(), amount: Number(formAmount),
+      category: formCategory, date: formDate, paid: showForm === 'expense' ? true : false,
+      recurring: formRecurring, createdBy: data.member
+    }
+    setData(prev => ({ ...prev, entries: [item, ...prev.entries] }))
+    resetForm()
+  }
+  function addRequest() {
+    if (!formTitle.trim() || !formReminder) return
+    const item: HouseholdRequest = {
+      id: newId(), title: formTitle.trim(), assignedTo: formAssigned, reminderAt: formReminder,
+      status: 'pending', createdBy: data.member, createdAt: new Date().toISOString()
+    }
+    setData(prev => ({ ...prev, requests: [item, ...prev.requests] }))
+    resetForm()
+  }
+  function togglePaid(id: string) {
+    setData(prev => ({ ...prev, entries: prev.entries.map(x => x.id === id ? { ...x, paid: !x.paid } : x) }))
+  }
+  function updateRequest(id: string, status: HouseholdRequest['status']) {
+    setData(prev => ({ ...prev, requests: prev.requests.map(x => x.id === id ? { ...x, status } : x) }))
+  }
+  function addCustomCategory() {
+    const name = newCategory.trim()
+    if (name && !data.categories.includes(name)) setData(prev => ({ ...prev, categories: [...prev.categories, name] }))
+    setNewCategory('')
+  }
+  const nav = [
+    { label: 'Overview', icon: House }, { label: 'Transactions', icon: Receipt },
+    { label: 'Requests', icon: ListChecks }, { label: 'Goals & debt', icon: Target },
+    { label: 'Reports', icon: TrendingUp }, { label: 'Settings', icon: Settings2 }
+  ]
+  if (!ready) return <main className="loading"><div className="brand-mark">P</div><p>Opening your household budget…</p></main>
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand"><div className="brand-mark">P</div><div><strong>PeoHousehold</strong><span>FAMILY FINANCES</span></div></div>
+        <div className="household-chip"><span className="status-dot" /> Household space <ChevronDown size={15}/></div>
+        <nav>{nav.map(item => <button key={item.label} className={tab === item.label ? 'nav-item active' : 'nav-item'} onClick={() => setTab(item.label)}><item.icon size={18}/>{item.label}{item.label === 'Requests' && pendingRequests.length > 0 && <span className="nav-count">{pendingRequests.length}</span>}</button>)}</nav>
+        <div className="sidebar-bottom"><div className="sync-note"><span className="status-dot amber" /> Saved on this device</div><div className="profile"><div className="avatar">{data.member[0]}</div><div><strong>{data.member}</strong><span>Household member</span></div><button className="icon-button" onClick={() => setTab('Settings')} aria-label="Profile settings"><Settings2 size={17}/></button></div></div>
+      </aside>
+
+      <main className="main-content">
+        <header className="topbar">
+          <div><div className="eyebrow">YOUR HOUSEHOLD</div><h1>{tab === 'Overview' ? 'Good day, ' + data.member : tab}</h1></div>
+          <div className="top-actions"><label className="member-select"><span>Viewing as</span><select value={data.member} onChange={e => setData(p => ({ ...p, member: e.target.value }))}><option>Juan</option><option>Tracey</option></select></label><button className="icon-button notification-button" onClick={() => setTab('Requests')} aria-label="View requests"><Bell size={19}/>{pendingRequests.length > 0 && <i/>}</button></div>
+        </header>
+
+        {saveError && <div className="notice warning">{saveError}</div>}
+        {tab === 'Overview' && <>
+          <div className="welcome-row"><div><p className="muted">Here's where your household stands.</p><div className="month-picker"><CalendarDays size={16}/><input type="month" value={month} onChange={e => setMonth(e.target.value)}/></div></div><button className="primary-button" onClick={() => setShowForm('expense')}><Plus size={17}/> Add expense</button></div>
+          <section className="balance-grid">
+            <article className="balance-card primary-balance"><div className="card-label"><span>ACTUAL AVAILABLE</span><Wallet size={18}/></div><div className="balance-value">{money(actual)}</div><div className="balance-foot"><span className="live-dot"/> Based on received income and completed outgoings</div><div className="balance-watermark"><Wallet size={104}/></div></article>
+            <article className="balance-card projected-card"><div className="card-label"><span>PROJECTED MONTH-END</span><TrendingUp size={18}/></div><div className="balance-value">{money(projected)}</div><div className="balance-foot">If all expected income and payments happen</div><div className="projection-pill">{projected >= actual ? '+' : ''}{money(projected - actual)} expected movement</div></article>
+          </section>
+          <section className="stat-grid">
+            <div className="stat-card"><div className="stat-icon income-icon"><ArrowDownLeft size={18}/></div><div><span>Monthly income</span><strong>{money(totalIncome)}</strong><small>{income.filter(x => x.paid).length} of {income.length} received</small></div></div>
+            <div className="stat-card"><div className="stat-icon payment-icon"><ArrowUpRight size={18}/></div><div><span>Payments & expenses</span><strong>{money(totalOutgoings)}</strong><small>{payments.filter(x => !x.paid).length} payments outstanding</small></div></div>
+            <div className="stat-card"><div className="stat-icon request-icon"><ShoppingBag size={18}/></div><div><span>Open requests</span><strong>{pendingRequests.length}</strong><small>Household reminders</small></div></div>
+          </section>
+          <div className="section-heading"><div><h2>Monthly activity</h2><p>Income and outgoings for {new Date(month + '-02').toLocaleDateString('en-ZA', { month: 'long', year: 'numeric' })}</p></div><button className="text-button" onClick={() => setTab('Transactions')}>View transactions <ArrowUpRight size={15}/></button></div>
+          <div className="activity-card">
+            <div className="activity-row"><div className="activity-symbol income-icon"><ArrowDownLeft size={18}/></div><div className="activity-info"><strong>Income expected</strong><span>{income.length} entries</span></div><strong className="amount-positive">+{money(totalIncome)}</strong></div>
+            <div className="activity-row"><div className="activity-symbol payment-icon"><Receipt size={18}/></div><div className="activity-info"><strong>Payments due</strong><span>{payments.length} entries · {payments.filter(x => !x.paid).length} unpaid</span></div><strong>-{money(payments.reduce((s,x)=>s+x.amount,0))}</strong></div>
+            <div className="activity-row"><div className="activity-symbol expense-icon"><CreditCard size={18}/></div><div className="activity-info"><strong>Everyday spending</strong><span>{expenses.length} recorded expenses</span></div><strong>-{money(expenses.reduce((s,x)=>s+x.amount,0))}</strong></div>
+            {entries.length === 0 && <div className="empty-state"><div className="empty-icon"><Activity size={22}/></div><strong>Your month starts here</strong><span>Add your income and expected payments to see your household position.</span><button className="secondary-button" onClick={() => setTab('Transactions')}>Add your first transaction</button></div>}
+          </div>
+          {pendingRequests.length > 0 && <><div className="section-heading"><div><h2>Household requests</h2><p>Things to remember for each other</p></div><button className="text-button" onClick={() => setTab('Requests')}>See all <ArrowUpRight size={15}/></button></div><div className="request-preview">{pendingRequests.slice(0,3).map(r => <div className="request-line" key={r.id}><div className="request-check"><Clock3 size={17}/></div><div><strong>{r.title}</strong><span>For {r.assignedTo} · {new Date(r.reminderAt).toLocaleString('en-ZA')}</span></div><span className="pending-tag">Pending</span></div>)}</div></>}
+        </>}
+
+        {tab === 'Transactions' && <><div className="page-intro"><p className="muted">Track every rand coming into and leaving your household.</p><div className="action-group"><button className="secondary-button" onClick={() => setShowForm('income')}><Plus size={16}/> Income</button><button className="secondary-button" onClick={() => setShowForm('payment')}><Plus size={16}/> Payment</button><button className="primary-button" onClick={() => setShowForm('expense')}><Plus size={16}/> Expense</button></div></div><div className="filter-row"><label className="month-picker"><CalendarDays size={16}/><input type="month" value={month} onChange={e => setMonth(e.target.value)}/></label><span className="muted small">{entries.length} transactions</span></div><div className="transaction-list">{entries.length ? entries.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(item => <div className="transaction-row" key={item.id}><div className={'transaction-icon ' + item.type}>{item.type === 'income' ? <ArrowDownLeft size={18}/> : item.type === 'payment' ? <Receipt size={18}/> : <CreditCard size={18}/>}</div><div className="transaction-details"><strong>{item.title}</strong><span>{item.category} · {new Date(item.date + 'T12:00:00').toLocaleDateString('en-ZA')} · Added by {item.createdBy}{item.recurring ? ' · Recurring' : ''}</span></div><div className="transaction-end"><strong className={item.type === 'income' ? 'amount-positive' : ''}>{item.type === 'income' ? '+' : '−'}{money(item.amount)}</strong>{item.type !== 'expense' && <button className={item.paid ? 'paid-toggle checked' : 'paid-toggle'} onClick={() => togglePaid(item.id)}>{item.paid ? <><Check size={13}/> {item.type === 'income' ? 'Received' : 'Paid'}</> : 'Mark ' + (item.type === 'income' ? 'received' : 'paid')}</button>}</div></div>) : <div className="empty-state"><div className="empty-icon"><Receipt size={22}/></div><strong>No transactions this month</strong><span>Start with your monthly salary, then add bills and everyday expenses.</span></div>}</div></>}
+
+        {tab === 'Requests' && <><div className="page-intro"><p className="muted">Ask each other to pick something up, handle an errand or remember a task.</p><button className="primary-button" onClick={() => setShowForm('request')}><Plus size={17}/> New request</button></div><div className="request-list">{data.requests.length ? data.requests.map(r => <article className="request-card" key={r.id}><div className="request-card-icon"><ShoppingBag size={20}/></div><div className="request-card-main"><strong>{r.title}</strong><span>Assigned to {r.assignedTo} · Requested by {r.createdBy}</span><small><Bell size={13}/> Reminder: {new Date(r.reminderAt).toLocaleString('en-ZA')}</small></div><div className="request-controls"><span className={'status-tag ' + r.status}>{r.status}</span>{r.status !== 'completed' && r.status !== 'cancelled' && <button className="complete-button" onClick={() => updateRequest(r.id, 'completed')}><CheckCircle2 size={15}/> Complete</button>}</div></article>) : <div className="empty-state"><div className="empty-icon"><ListChecks size={22}/></div><strong>No household requests yet</strong><span>Send each other reminders for shopping, errands and little things that make home run smoothly.</span><button className="primary-button" onClick={() => setShowForm('request')}><Plus size={16}/> Create first request</button></div>}</div><div className="notice info"><Bell size={17}/><span>Reminder times are saved with each request. Automatic background push delivery will be enabled in a later milestone after the secure sync service is in place.</span></div></>}
+
+        {tab === 'Goals & debt' && <div className="coming-card"><div className="coming-icon"><Target size={25}/></div><h2>Build towards your next milestone</h2><p>Savings goals, debt balances, credit-card tracking and category spending limits are planned for the next feature milestone.</p><span className="coming-label"><Sparkles size={14}/> Planned feature</span></div>}
+        {tab === 'Reports' && <div className="coming-card"><div className="coming-icon"><TrendingUp size={25}/></div><h2>Understand where your money goes</h2><p>Monthly comparisons, category breakdowns and spending charts are planned. Your transaction history is already being stored locally on this device.</p><span className="coming-label"><Sparkles size={14}/> Planned feature</span></div>}
+        {tab === 'Settings' && <div className="settings-layout"><section className="settings-card"><div className="settings-title"><div><h2>Household settings</h2><p>Personalise this device's local workspace.</p></div><Settings2 size={20}/></div><label className="field-label">Your name on this device<select value={data.member} onChange={e => setData(p=>({...p,member:e.target.value}))}><option>Juan</option><option>Tracey</option></select></label><label className="field-label">Starting balance for selected month<input type="number" min="0" step="0.01" value={data.startingBalance || ''} placeholder="0.00" onChange={e=>setData(p=>({...p,startingBalance:Number(e.target.value)}))}/><small>Enter the amount already available at the start of the month. This is currently a single local setting.</small></label><div className="category-heading"><div><strong>Transaction categories</strong><span>Customise the categories available when adding entries.</span></div></div><div className="category-chips">{data.categories.map(c=><span key={c}>{c}</span>)}</div><div className="inline-add"><input value={newCategory} onChange={e=>setNewCategory(e.target.value)} placeholder="New category"/><button className="secondary-button" onClick={addCustomCategory}><Plus size={15}/> Add</button></div></section><section className="settings-card privacy-card"><div className="privacy-symbol"><Activity size={20}/></div><h3>Local-first preview</h3><p>This version saves data in this browser on this phone. It does not yet share data with Tracey's device or encrypt records for cloud sync.</p><div className="privacy-line"><CheckCircle2 size={16}/> No paid database</div><div className="privacy-line"><CheckCircle2 size={16}/> Offline data storage</div><div className="privacy-line pending"><Clock3 size={16}/> Encrypted sync and device pairing — upcoming</div><div className="privacy-line pending"><Clock3 size={16}/> Scheduled push notifications — upcoming</div></section></div>}
+      </main>
+
+      {showForm && <div className="modal-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) resetForm() }}><section className="modal"><div className="modal-header"><div><span className="eyebrow">ADD TO YOUR HOUSEHOLD</span><h2>{showForm === 'request' ? 'Create a request' : 'Add ' + showForm}</h2></div><button className="icon-button" onClick={resetForm}><X size={20}/></button></div>
+        <form onSubmit={e=>{e.preventDefault(); showForm === 'request' ? addRequest() : addEntry()}}>
+          <label className="field-label">{showForm === 'request' ? 'What needs to be done?' : 'Description'}<input autoFocus required value={formTitle} onChange={e=>setFormTitle(e.target.value)} placeholder={showForm === 'request' ? 'e.g. Pick up bread' : showForm === 'income' ? 'e.g. Monthly salary' : showForm === 'payment' ? 'e.g. Electricity' : 'e.g. Grocery shopping'}/></label>
+          {showForm === 'request' ? <><label className="field-label">Assign to<select value={formAssigned} onChange={e=>setFormAssigned(e.target.value)}><option>Juan</option><option>Tracey</option></select></label><label className="field-label">Reminder date & time<input type="datetime-local" required value={formReminder} onChange={e=>setFormReminder(e.target.value)}/></label><div className="notice info compact"><Bell size={15}/> This reminder will be saved now. Push delivery will be added after sync infrastructure is ready.</div></> : <><label className="field-label">Amount (ZAR)<div className="amount-input"><span>R</span><input type="number" min="0.01" step="0.01" required value={formAmount} onChange={e=>setFormAmount(e.target.value)} placeholder="0.00"/></div></label><label className="field-label">Category<select value={formCategory} onChange={e=>setFormCategory(e.target.value)}>{data.categories.map(c=><option key={c}>{c}</option>)}</select></label><label className="field-label">Date<input type="date" required value={formDate} onChange={e=>setFormDate(e.target.value)}/></label>{showForm !== 'expense' && <label className="check-field"><input type="checkbox" checked={formRecurring} onChange={e=>setFormRecurring(e.target.checked)}/><span><Repeat2 size={15}/> Recurring monthly</span></label>}</>}
+          <div className="modal-actions"><button type="button" className="secondary-button" onClick={resetForm}>Cancel</button><button type="submit" className="primary-button"><Plus size={16}/> {showForm === 'request' ? 'Create request' : 'Save ' + showForm}</button></div>
+        </form>
+      </section></div>}
+      <nav className="mobile-nav">{nav.slice(0,5).map(item=><button key={item.label} className={tab===item.label?'selected':''} onClick={()=>setTab(item.label)}><item.icon size={19}/><span>{item.label === 'Overview' ? 'Home' : item.label === 'Transactions' ? 'Activity' : item.label === 'Requests' ? 'Requests' : item.label === 'Goals & debt' ? 'Goals' : 'Reports'}</span></button>)}</nav>
+    </div>
+  )
+}

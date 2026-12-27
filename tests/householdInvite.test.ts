@@ -33,7 +33,7 @@ describe('household invitation links', () => {
   })
 
   it('rejects non-HTTPS invitation origins', () => {
-    assert.throws(() => createHouseholdInvite({ householdId: 'h', householdKey, issuerDeviceId: 'd' }, 'http://example.com', now), /HTTPS/)
+    assert.throws(() => createHouseholdInvite({ householdId: 'h', householdKey, issuerDeviceId: 'd', inviteId: 'invite-1', deviceId: 'device-2', deviceCredential: 'B'.repeat(43) }, 'http://example.com', now), /HTTPS/)
   })
 
   it('rejects malformed invitation fragments', () => {

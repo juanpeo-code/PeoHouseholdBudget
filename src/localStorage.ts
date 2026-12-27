@@ -1,5 +1,5 @@
 import { decryptSnapshot, encryptSnapshot } from './encryption'
-import { createProtectedHouseholdKey, unlockHouseholdKey } from './keyVault'
+import { changeHouseholdKeyPassphrase, createProtectedHouseholdKey, unlockHouseholdKey } from './keyVault'
 import type { ProtectedHouseholdKey } from './keyVault'
 import type { SyncEnvelope } from './sync'
 
@@ -152,6 +152,37 @@ export function saveEncryptedLocalData(data: unknown, householdKey: string): Pro
         tx.oncomplete = () => resolve()
         tx.onerror = () => reject(tx.error)
         tx.onabort = () => reject(tx.error ?? new Error('Encrypted budget changes could not be saved.'))
+      })
+    } finally {
+      db.close()
+    }
+  })
+  writeQueue = operation.catch(() => undefined)
+  return operation
+}
+
+/** Change the local vault passphrase without re-encrypting the household snapshot. */
+export function changeLocalPassphrase(currentPassphrase: string, newPassphrase: string): Promise<void> {
+  const operation = writeQueue.then(async () => {
+    const db = await openDb()
+    try {
+      const { vault } = await readValues(db)
+      if (!vault) throw new Error('Local protection is not configured.')
+      const replacement = await changeHouseholdKeyPassphrase(vault, currentPassphrase, newPassphrase)
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE, 'readwrite')
+        const store = tx.objectStore(STORE)
+        const request = store.get(VAULT_KEY)
+        request.onsuccess = () => {
+          if (JSON.stringify(request.result) !== JSON.stringify(vault)) {
+            tx.abort()
+            return
+          }
+          store.put(replacement, VAULT_KEY)
+        }
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error)
+        tx.onabort = () => reject(tx.error ?? new Error('Passphrase change was cancelled because the local vault changed.'))
       })
     } finally {
       db.close()

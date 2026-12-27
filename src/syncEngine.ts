@@ -44,17 +44,19 @@ export async function syncHousehold<T extends SyncableData>(
   const conflicts: SyncConflict<unknown>[] = []
   let uploaded = false
 
-  for (let attempt = 0; attempt < 4; attempt++) {
-    let remote = await fetchRemoteSnapshot(config.baseUrl, config.householdId, config.authToken)
+  // The creator registers before the first GET; later devices only join an existing ID.
+  if (config.createIfMissing) {
+    try {
+      await registerRemoteHousehold(config.baseUrl, config.householdId, config.authToken)
+    } catch (error) {
+      if (!(error instanceof SyncApiError) || error.status !== 409) throw error
+    }
+  }
 
-    if (!remote.envelope && remote.revision === 0) {
-      if (!config.createIfMissing) throw new Error('This household has not published its first encrypted snapshot yet.')
-      try {
-        await registerRemoteHousehold(config.baseUrl, config.householdId, config.authToken)
-      } catch (error) {
-        if (!(error instanceof SyncApiError) || error.status !== 409) throw error
-      }
-      remote = await fetchRemoteSnapshot(config.baseUrl, config.householdId, config.authToken)
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const remote = await fetchRemoteSnapshot(config.baseUrl, config.householdId, config.authToken)
+    if (!remote.envelope && remote.revision === 0 && !config.createIfMissing) {
+      throw new Error('This household has not published its first encrypted snapshot yet.')
     }
 
     if (remote.envelope) {

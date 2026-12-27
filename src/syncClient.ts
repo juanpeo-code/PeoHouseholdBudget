@@ -78,7 +78,7 @@ export async function createRemoteInvite(
 export async function acceptRemoteInvite(
   baseUrl: string, inviteId: string, deviceTokenHash: string
 ): Promise<{ householdId: string; deviceId: string; status: 'active' }> {
-  const response = await fetch(baseUrl.replace(/\\/$/, '') + '/v1/invites/' + encodeURIComponent(inviteId) + '/accept', {
+  const response = await fetch(baseUrl.replace(/\/$/, '') + '/v1/invites/' + encodeURIComponent(inviteId) + '/accept', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ deviceTokenHash }),

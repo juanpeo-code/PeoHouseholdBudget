@@ -1,4 +1,5 @@
 import { unlockDeviceCredential, type ProtectedHouseholdKey } from './keyVault'
+import { withLocalWriteLock } from './localStorage'
 
 const DB_NAME = 'PeoHouseholdBudget'
 const STORE = 'app'
@@ -10,6 +11,7 @@ export type StoredSyncSettings = {
   householdId: string
   deviceId: string
   protectedDeviceCredential: ProtectedHouseholdKey
+  protectedHouseholdKey: ProtectedHouseholdKey
   protectedAdminCredential?: ProtectedHouseholdKey
 }
 
@@ -53,6 +55,7 @@ export function validateSyncSettings(value: unknown): value is StoredSyncSetting
       && validateBaseUrl(item.baseUrl) === item.baseUrl
       && validId(item.householdId) && validId(item.deviceId)
       && validProtected(item.protectedDeviceCredential)
+      && validProtected(item.protectedHouseholdKey)
       && (item.protectedAdminCredential === undefined || validProtected(item.protectedAdminCredential))
   } catch { return false }
 }
@@ -60,6 +63,7 @@ export function validateSyncSettings(value: unknown): value is StoredSyncSetting
 export async function saveSyncSettings(settings: StoredSyncSettings): Promise<void> {
   const normalised = { ...settings, baseUrl: validateBaseUrl(settings.baseUrl) }
   if (!validateSyncSettings(normalised)) throw new Error('Sync settings are incomplete or invalid.')
+  return withLocalWriteLock(async () => {
   const db = await openDb()
   try {
     await new Promise<void>((resolve, reject) => {
@@ -70,6 +74,7 @@ export async function saveSyncSettings(settings: StoredSyncSettings): Promise<vo
       tx.onabort = () => reject(tx.error ?? new Error('Sync settings could not be saved.'))
     })
   } finally { db.close() }
+  })
 }
 
 export async function loadSyncSettings(): Promise<StoredSyncSettings | null> {

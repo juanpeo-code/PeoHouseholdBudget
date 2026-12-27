@@ -4,7 +4,7 @@ A private-by-design household budget PWA for two Android users.
 
 ## Current status
 
-**Local-first foundation and sync protocol groundwork.** The app provides an installable React PWA with an IndexedDB-backed household ledger. Client-side AES-256-GCM snapshot encryption, versioned sync envelopes, entity-level change tracking, tombstones, independent-device merge logic and a retry-safe sync orchestration layer are implemented and unit-tested (including a mocked two-device integration test). Shared household changes are stamped locally as they occur; device-specific member selection is excluded from sync snapshots. The sync engine is not yet connected to the app UI, the Cloudflare Worker is not deployed, and household key exchange/device pairing, recovery, production threat review and push notifications are not implemented yet. Do not enter sensitive or real financial information until those pieces are complete.
+**Local-first foundation and sync protocol groundwork.** The app provides an installable React PWA with an IndexedDB-backed household ledger. Client-side AES-256-GCM snapshot encryption, versioned sync envelopes, entity-level change tracking, tombstones, independent-device merge logic and a retry-safe sync orchestration layer are implemented and unit-tested (including a mocked two-device integration test). Shared household changes are stamped locally as they occur; device-specific member selection is excluded from sync snapshots. The sync engine is not yet connected to the app UI, the Cloudflare Worker is not deployed, and the pairing UI, Cloudflare deployment, recovery, production threat review and push notifications are not implemented yet. Pairing codecs, encrypted local credential storage, client-side pairing orchestration and server-side one-time invitation endpoints now exist as un-deployed foundations. Do not enter sensitive or real financial information until those pieces are complete.
 
 ## Technology
 
@@ -40,7 +40,7 @@ The GitHub Actions workflow builds the PWA and deploys it to GitHub Pages. Enabl
 
 - Never commit household records, credentials, encryption keys, service-account keys, or private configuration.
 - The current local prototype stores data in this browser's IndexedDB and does not sync it.
-- The sync encryption, merge and orchestration modules are foundations, not a live sync system. The app UI is not yet connected to the sync engine, the Worker is not deployed, and device pairing/key exchange, per-device access control/revocation, key recovery, conflict-resolution UI, and a dedicated security review are still required before real household use.
+- The sync encryption, merge and orchestration modules are foundations, not a live sync system. The app UI is not yet connected to the sync engine, the Worker is not deployed, and the pairing UI and two-device validation, key recovery, conflict-resolution UI, Cloudflare deployment and a dedicated security review are still required before real household use. The Worker now separates administrator credentials from per-device snapshot credentials; only active device credentials can read/write snapshots, while the administrator credential is limited to registration and device management.
 - Push reminders will require a trusted notification scheduler; a browser-only timer is not reliable when the app is closed.
 
 ## Product principles

@@ -64,7 +64,7 @@ export async function syncHousehold<T extends SyncableData>(
       const merged = mergeHouseholdData(data, remoteData)
       data = merged.data
       conflicts.push(...merged.conflicts)
-      if (canonical(toSharedHouseholdSnapshot(data)) === canonical(remoteData)) {
+      if (canonical(data.syncRecords ?? {}) === canonical(remoteData.syncRecords ?? {})) {
         return { data, revision: remote.revision, uploaded, conflicts }
       }
     } else if (remote.revision !== 0) {
